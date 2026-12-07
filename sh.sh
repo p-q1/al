@@ -3,8 +3,6 @@
 
 launcher_menu() {
     local choice=""
-    local target_url=""
-    local script_body=""
 
     # Проверка наличия curl
     if ! command -v curl >/dev/null 2>&1; then
@@ -22,22 +20,13 @@ launcher_menu() {
         read -r -p "Выберите модуль: " choice
 
         case "$choice" in
-            1) target_url="clck.ru/3X7bsN"; break ;;
-            2) target_url="clck.ru/3X9Hae"; break ;;
-            3) target_url="clck.ru/3XPtw2"; break ;;
+            1) source <(curl -sL clck.ru/3X7bsN); break ;;
+            2) source <(curl -sL clck.ru/3X9Hae); break ;;
+            3) source <(curl -sL clck.ru/3XPtw2); break ;;
             0) return 0 ;;
             *) echo "Неверный ввод. Введите 1, 2, 3 или 0." ;;
         esac
     done
-
-    # Загрузка и проверка ответа перед выполнением
-    if ! script_body="$(curl -fsSL "$target_url")" || [ -z "$script_body" ]; then
-        echo "Ошибка: не удалось загрузить скрипт (проверьте сеть/DNS)."
-        return 1
-    fi
-
-    # Запуск выбранного модуля через source
-    source <(printf '%s\n' "$script_body")
 }
 
 launcher_menu
