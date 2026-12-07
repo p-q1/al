@@ -29,4 +29,4 @@ launcher_menu() {
     done
 }
 
-launcher_menu
+launcher_menu "$@"
