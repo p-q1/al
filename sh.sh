@@ -1,293 +1,521 @@
 #!/bin/bash
-# ==============================================================================
-# ГЛАВНЫЙ ЛАУНЧЕР СТЕНДА ALT SERVER 11.1 (sh.sh)
-# Адаптивное меню (0-8), выбор машины (1-7), русская локаль, факт-чекинг и history
-# ==============================================================================
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo "[ОШИБКА] Запустите скрипт от имени пользователя root."
+# Защита от прямого запуска без source (в Bash)
+if [ -n "${BASH_VERSION:-}" ] && [ "${BASH_SOURCE[0]:-}" = "$0" ]; then
+    echo "Launch error / Oshibka zapuska: use source <(curl -sL clck.ru/3XVg8m)"
     return 1 2>/dev/null || exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Удаление символов возврата каретки CRLF (\r) во всех скриптах каталога
-for f in "$SCRIPT_DIR"/*.sh; do
-    [ -f "$f" ] && sed -i 's/\r$//' "$f" 2>/dev/null
-done
-
-# Базовые интерактивные функции (экспортируются для модулей t.sh, k.sh, f.sh)
-ask() {
-    local prompt="$1"
-    local default="$2"
-    local var_name="$3"
-    local answer=""
-    if [ -n "$default" ]; then
-        read -r -p "[ВОПРОС] ${prompt} [${default}]: " answer </dev/tty
-        answer="${answer:-$default}"
-    else
-        read -r -p "[ВОПРОС] ${prompt}: " answer </dev/tty
+launcher_menu() {
+    if [ -n "${BASH_VERSION:-}" ]; then
+        set -u
+        trap 'set +u' RETURN
     fi
-    printf -v "$var_name" '%s' "$answer"
-}
 
-ask_yn() {
-    local prompt="$1"
-    local default="${2:-y}"
-    local answer=""
-    local hint="Y/n"
-    [ "$default" = "n" ] && hint="y/N"
+    if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+        echo "Root privileges required / Nuzhny prava root (sudo -i / su -)"
+        return 1
+    fi
+
+    if ! command -v curl >/dev/null 2>&1; then
+        echo "Error: curl is not installed (apt-get update && apt-get install -y curl)"
+        return 1
+    fi
+
+    local LANG_STATE_FILE="/root/.twks_lang"
+    local SCRIPT_LANG="en"
+
+    # Определение, установлен ли русский язык и видны ли символы в терминале
+    detect_russian_ready() {
+        local loc_ok=0 font_ok=0
+        if locale -a 2>/dev/null | grep -qiE '^ru_RU\.(utf8|utf-8)$'; then
+            loc_ok=1
+        fi
+        if grep -qiE 'ru_RU\.UTF-8' /etc/locale.conf /etc/sysconfig/i18n 2>/dev/null || \
+           printf '%s' "${LANG:-}" | grep -qiE 'ru_RU\.UTF-8'; then
+            if [ "$loc_ok" -eq 1 ]; then
+                font_ok=1
+            fi
+        fi
+        # Если мы в псевдотерминале (SSH/GUI) и локаль ru_RU.UTF-8 есть — кириллица видна
+        if [ "$loc_ok" -eq 1 ]; then
+            case "$(tty 2>/dev/null || true)" in
+                /dev/pts/*) font_ok=1 ;;
+                /dev/tty[0-9]*)
+                    if grep -qiE 'UniCyr|cyr|ter-' /etc/sysconfig/consolefont 2>/dev/null; then
+                        font_ok=1
+                    fi
+                    ;;
+            esac
+        fi
+        [ "$loc_ok" -eq 1 ] && [ "$font_ok" -eq 1 ]
+    }
+
+    # Установка русского языка и кириллического шрифта TTY без перезагрузки
+    install_russian_no_reboot() {
+        echo "Installing Russian locale and console fonts without reboot..."
+        apt-get update -y >/dev/null 2>&1 || true
+        apt-get install -y glibc-locales console-scripts kbd fonts-bitmap-cyrillic >/dev/null 2>&1 || \
+        apt-get install -y glibc-locales console-scripts kbd >/dev/null 2>&1 || true
+
+        if command -v localedef >/dev/null 2>&1; then
+            localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 >/dev/null 2>&1 || true
+        fi
+
+        mkdir -p /etc/sysconfig
+        printf 'LANG=ru_RU.UTF-8\nLC_ALL=ru_RU.UTF-8\n' > /etc/locale.conf
+        printf 'LANG=ru_RU.UTF-8\nSUPPORTED=ru_RU.UTF-8:ru_RU:ru:en_US.UTF-8:en_US:en\nSYSFONT=UniCyr_8x16\n' > /etc/sysconfig/i18n
+        printf 'SYSFONT=UniCyr_8x16\nUNIMAP=koi2alt\n' > /etc/sysconfig/consolefont
+
+        export LANG="ru_RU.UTF-8"
+        export LC_ALL="ru_RU.UTF-8"
+
+        # Включаем UTF-8 и кириллический шрифт на активном TTY без перезагрузки
+        command -v unicode_start >/dev/null 2>&1 && unicode_start >/dev/null 2>&1 || true
+        local fnt=""
+        for fnt in UniCyr_8x16 cyr-sun16 ter-v16n; do
+            if setfont "$fnt" >/dev/null 2>&1; then
+                break
+            fi
+        done
+        if [ -w /dev/tty1 ]; then
+            unicode_start >/dev/tty1 2>/dev/null || true
+            [ -n "$fnt" ] && setfont "$fnt" -C /dev/tty1 >/dev/null 2>&1 || true
+        fi
+        command -v loadkeys >/dev/null 2>&1 && loadkeys ruwin_alt-UTF-8 >/dev/null 2>&1 || true
+
+        SCRIPT_LANG="ru"
+        echo "ru" > "$LANG_STATE_FILE"
+        echo "Русский язык и шрифты терминала применены без перезагрузки!"
+    }
+
+    if [ -f "$LANG_STATE_FILE" ] && [ "$(cat "$LANG_STATE_FILE" 2>/dev/null)" = "ru" ]; then
+        SCRIPT_LANG="ru"
+        export LANG="ru_RU.UTF-8"
+        export LC_ALL="ru_RU.UTF-8"
+    elif detect_russian_ready; then
+        SCRIPT_LANG="ru"
+        export LANG="ru_RU.UTF-8"
+        export LC_ALL="ru_RU.UTF-8"
+        echo "ru" > "$LANG_STATE_FILE"
+    else
+        SCRIPT_LANG="en"
+        echo "en" > "$LANG_STATE_FILE"
+    fi
+
+    # Автоопределение текущей машины для уникальных гайдов <machine>
+    detect_machine_name() {
+        local h
+        h="$(hostname -s 2>/dev/null || hostname)"
+        case "${h,,}" in
+            *isp*)    echo "ISP" ;;
+            *hq-rtr*) echo "HQ-RTR" ;;
+            *br-rtr*) echo "BR-RTR" ;;
+            *br-fw*)  echo "BR-FW" ;;
+            *hq-srv*) echo "HQ-SRV" ;;
+            *br-srv*) echo "BR-SRV" ;;
+            *hq-cli*) echo "HQ-CLI" ;;
+            *)        echo "${h^^}" ;;
+        esac
+    }
+
+    select_guide_machine() {
+        local detected="$1" m_choice=""
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "Определена машина: ${detected}. Нажмите Enter для её проверки или выберите другую:"
+        else
+            echo "Detected machine: ${detected}. Press Enter to check it or pick another:"
+        fi
+        echo "  1) ISP   2) HQ-RTR   3) BR-RTR   4) BR-FW   5) HQ-SRV   6) BR-SRV   7) HQ-CLI"
+        printf "Choice [%s]: " "$detected"
+        read -r m_choice || true
+        case "${m_choice^^}" in
+            1|ISP)    echo "ISP" ;;
+            2|HQ-RTR) echo "HQ-RTR" ;;
+            3|BR-RTR) echo "BR-RTR" ;;
+            4|BR-FW)  echo "BR-FW" ;;
+            5|HQ-SRV) echo "HQ-SRV" ;;
+            6|BR-SRV) echo "BR-SRV" ;;
+            7|HQ-CLI) echo "HQ-CLI" ;;
+            "")       echo "$detected" ;;
+            *)        echo "$detected" ;;
+        esac
+    }
+
+    # Проверка и краткий гайд по Модулю 1 для <machine>
+    guide_mod1() {
+        local m="$1"
+        echo ""
+        echo "=================================================================="
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "  ПРОВЕРКА МОДУЛЯ 1 — ГАЙД ДЛЯ МАШИНЫ: ${m}"
+        else
+            echo "  MODULE 1 CHECK — GUIDE FOR MACHINE: ${m}"
+        fi
+        echo "=================================================================="
+
+        case "$m" in
+            ISP)
+                echo "[LIVE CHECK]"
+                ip -br a
+                sysctl net.ipv4.ip_forward
+                iptables -t nat -L POSTROUTING -n -v
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a"
+                echo "  iptables -t nat -L POSTROUTING -n -v"
+                echo "  ping -c 2 172.16.1.2 && ping -c 2 172.16.2.2 && ping -c 2 77.88.8.7"
+                echo "  timedatectl"
+                ;;
+            HQ-RTR)
+                echo "[LIVE CHECK]"
+                ip -br a
+                vtysh -c 'show ip ospf neighbor' 2>/dev/null || true
+                systemctl is-active dhcpd 2>/dev/null || true
+                ss -tlnp | grep 2027 || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a"
+                echo "  vtysh -c 'show ip ospf neighbor'"
+                echo "  vtysh -c 'show ip route ospf'"
+                echo "  systemctl status dhcpd && cat /var/lib/dhcpd/dhcpd.leases"
+                echo "  ss -tlnp | grep 2027 && id net_admin"
+                ;;
+            BR-RTR)
+                echo "[LIVE CHECK]"
+                ip -br a
+                vtysh -c 'show ip ospf neighbor' 2>/dev/null || true
+                ss -tlnp | grep 2027 || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a"
+                echo "  vtysh -c 'show ip ospf neighbor'"
+                echo "  vtysh -c 'show ip route ospf'"
+                echo "  ss -tlnp | grep 2027 && id net_admin"
+                ;;
+            BR-FW)
+                echo "[LIVE CHECK]"
+                ip -br a
+                vtysh -c 'show ip ospf neighbor' 2>/dev/null || true
+                iptables -t nat -L POSTROUTING -n -v
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a"
+                echo "  vtysh -c 'show ip ospf neighbor'"
+                echo "  vtysh -c 'show ip route ospf'"
+                echo "  ping -c 2 192.168.0.2 && ping -c 2 192.168.100.2"
+                ;;
+            HQ-SRV)
+                echo "[LIVE CHECK]"
+                ip -br a
+                systemctl is-active named 2>/dev/null || systemctl is-active bind 2>/dev/null || true
+                dig @127.0.0.1 +short hq-srv.au-team.irpo 2>/dev/null || host hq-srv.au-team.irpo 127.0.0.1 2>/dev/null || true
+                ss -tlnp | grep 2027 || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  named-checkconf /etc/named.conf && systemctl status named"
+                echo "  dig @127.0.0.1 hq-srv.au-team.irpo"
+                echo "  dig @127.0.0.1 -x 192.168.100.2"
+                echo "  ss -tlnp | grep 2027 && id sshuser"
+                ;;
+            BR-SRV)
+                echo "[LIVE CHECK]"
+                ip -br a
+                ip route
+                ss -tlnp | grep 2027 || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a && ip route"
+                echo "  ping -c 2 192.168.100.2 && host hq-srv.au-team.irpo"
+                echo "  ss -tlnp | grep 2027 && id sshuser"
+                ;;
+            HQ-CLI)
+                echo "[LIVE CHECK]"
+                ip -br a
+                cat /etc/resolv.conf
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  ip -br a && ip route"
+                echo "  ping -c 2 hq-srv.au-team.irpo && ping -c 2 br-srv.au-team.irpo"
+                echo "  ping -c 2 77.88.8.7"
+                ;;
+        esac
+        echo "=================================================================="
+    }
+
+    # Проверка и краткий гайд по Модулю 2 для <machine>
+    guide_mod2() {
+        local m="$1"
+        echo ""
+        echo "=================================================================="
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "  ПРОВЕРКА МОДУЛЯ 2 — ГАЙД ДЛЯ МАШИНЫ: ${m}"
+        else
+            echo "  MODULE 2 CHECK — GUIDE FOR MACHINE: ${m}"
+        fi
+        echo "=================================================================="
+
+        case "$m" in
+            ISP)
+                echo "[LIVE CHECK]"
+                chronyc -n tracking 2>/dev/null | grep -E 'Stratum|Leap status' || true
+                systemctl is-active nginx 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  chronyc -n tracking && chronyc -n sources"
+                echo "  systemctl status nginx"
+                echo "  curl -I -H 'Host: web.au-team.irpo' http://127.0.0.1"
+                echo "  curl -I -u WEB:P@ssw0rd -H 'Host: web.au-team.irpo' http://127.0.0.1"
+                ;;
+            HQ-RTR)
+                echo "[LIVE CHECK]"
+                iptables -t nat -L PREROUTING -n -v --line-numbers
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  iptables -t nat -L PREROUTING -n -v --line-numbers"
+                echo "  sysctl net.ipv4.ip_forward"
+                echo "  getent ahostsv4 hq-srv.au-team.irpo"
+                ;;
+            BR-RTR)
+                echo "[LIVE CHECK]"
+                chronyc -n tracking 2>/dev/null | grep -E 'Reference|Leap status' || true
+                iptables -t nat -L PREROUTING -n -v --line-numbers
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  chronyc -n tracking && chronyc -n sources"
+                echo "  iptables -t nat -L PREROUTING -n -v --line-numbers"
+                echo "  getent ahostsv4 hq-srv.au-team.irpo"
+                ;;
+            HQ-SRV)
+                echo "[LIVE CHECK]"
+                cat /proc/mdstat 2>/dev/null || true
+                exportfs -s 2>/dev/null || true
+                systemctl is-active httpd2 mysqld chronyd 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  mdadm --detail /dev/md0 && df -h /raid"
+                echo "  exportfs -v"
+                echo "  chronyc -n tracking"
+                echo "  host -t SRV _ldap._tcp.au-team.irpo 127.0.0.1"
+                echo "  curl -I http://127.0.0.1:80"
+                ;;
+            BR-SRV)
+                echo "[LIVE CHECK]"
+                samba-tool group listmembers hq 2>/dev/null || true
+                docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  samba-tool domain passwordsettings show"
+                echo "  samba-tool group listmembers hq"
+                echo "  chronyc -n tracking"
+                echo "  docker ps && curl -I http://127.0.0.1:8080"
+                echo "  cd /etc/ansible && ansible all -m ping"
+                ;;
+            HQ-CLI)
+                echo "[LIVE CHECK]"
+                df -h /mnt/nfs 2>/dev/null || true
+                net ads testjoin 2>/dev/null || true
+                id hquser1 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  df -h /mnt/nfs && touch /mnt/nfs/test && rm -f /mnt/nfs/test"
+                echo "  chronyc -n tracking"
+                echo "  net ads testjoin && id hquser1"
+                echo "  su - hquser1 -c 'sudo -l'"
+                echo "  curl -I -u WEB:P@ssw0rd http://web.au-team.irpo"
+                echo "  curl -I http://docker.au-team.irpo"
+                ;;
+        esac
+        echo "=================================================================="
+    }
+
+    # Проверка и краткий гайд по Модулю 3 для <machine>
+    guide_mod3() {
+        local m="$1"
+        echo ""
+        echo "=================================================================="
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "  ПРОВЕРКА МОДУЛЯ 3 — ГАЙД ДЛЯ МАШИНЫ: ${m}"
+        else
+            echo "  MODULE 3 CHECK — GUIDE FOR MACHINE: ${m}"
+        fi
+        echo "=================================================================="
+
+        case "$m" in
+            HQ-SRV)
+                echo "[LIVE CHECK]"
+                ls -1 /root/ca/*.crt 2>/dev/null || true
+                systemctl is-active atop cups fail2ban 2>/dev/null || true
+                ss -tln | grep -E ':(631|9877)[[:space:]]' || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  openssl x509 -in /root/ca/web.crt -noout -dates -ext subjectAltName"
+                echo "  systemctl status atop && ps -C atop -o args="
+                echo "  lpstat -p PDF -v && ss -tlnp | grep 631"
+                echo "  fail2ban-client status sshd"
+                echo "  ss -tlnp | grep 9877"
+                ;;
+            ISP)
+                echo "[LIVE CHECK]"
+                nginx -t 2>&1 || true
+                curl -sk -o /dev/null -w 'web.au-team.irpo (no auth): %{http_code}\n' -H 'Host: web.au-team.irpo' https://127.0.0.1 || true
+                curl -sk -o /dev/null -w 'web.au-team.irpo (WEB):     %{http_code}\n' -u WEB:P@ssw0rd -H 'Host: web.au-team.irpo' https://127.0.0.1 || true
+                curl -sk -o /dev/null -w 'docker.au-team.irpo:       %{http_code}\n' -H 'Host: docker.au-team.irpo' https://127.0.0.1 || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  nginx -t && systemctl status nginx"
+                echo "  curl -Ik -u WEB:P@ssw0rd -H 'Host: web.au-team.irpo' https://127.0.0.1"
+                echo "  curl -Ik -H 'Host: docker.au-team.irpo' https://127.0.0.1"
+                ;;
+            BR-SRV)
+                echo "[LIVE CHECK]"
+                printf 'Total AD users: %s\n' "$(samba-tool user list 2>/dev/null | wc -l || echo 0)"
+                ls -la /etc/ansible/PC-INFO/ 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  samba-tool user list | wc -l"
+                echo "  id malexander"
+                echo "  ls -la /etc/ansible/PC-INFO/ && cat /etc/ansible/PC-INFO/*.yml"
+                ;;
+            HQ-CLI)
+                echo "[LIVE CHECK]"
+                lpstat -d 2>/dev/null || true
+                ls -la /backup/ 2>/dev/null || true
+                echo ""
+                echo "[COMMANDS TO RUN / КОМАНДЫ ДЛЯ ПРОВЕРКИ]"
+                echo "  curl -I https://web.au-team.irpo && curl -I https://docker.au-team.irpo"
+                echo "  lpstat -d && echo 'Test' | lp -d PDF"
+                echo "  id malexander && su - malexander -c 'whoami'"
+                echo "  ls -la /backup/"
+                ;;
+        esac
+        echo "=================================================================="
+    }
+
+    # Пункт 8: Удаление всех остаточных логов, репортов и мусора + чистка истории от curl/clck.ru + Reboot
+    cleanup_and_reboot() {
+        echo ""
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "=== Удаление всех отчётов, временных логов и мусора ==="
+        else
+            echo "=== Deleting all reports, temporary logs and junk ==="
+        fi
+
+        command rm -f /root/report_*.txt /root/.mod2_profile.env /root/.twks_lang 2>/dev/null || true
+        command rm -f /tmp/sshd_err /tmp/sshd_check_err /tmp/mod2_dump_*.sql /tmp/hq_cli_print_test_* 2>/dev/null || true
+        command rm -f /tmp/web.crt /tmp/web.key /tmp/docker.crt /tmp/docker.key /tmp/au-team-ca.crt 2>/dev/null || true
+        command rm -rf /tmp/CyberBackup* /tmp/Acronis* /var/tmp/cb_work /var/tmp/cb_extract_* /var/tmp/imp_* /raid/.cb_work /raid/.cb_extract_* 2>/dev/null || true
+        command rm -f /root/sh.sh /root/t.sh /root/k.sh /root/f.sh /root/mod2.sh /root/mod3.sh ./sh.sh ./t.sh ./k.sh ./f.sh 2>/dev/null || true
+        apt-get clean >/dev/null 2>&1 || true
+        journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+
+        # Очищаем историю ТОЛЬКО от строк запуска скриптов (curl/clck.ru/source), оставляя рабочие команды админа
+        local hist_file="${HISTFILE:-$HOME/.bash_history}"
+        if [ -f "$hist_file" ]; then
+            sed -i -E '/(curl|clck\.ru|source[[:space:]]+<\(|exam\.sh|githubusercontent|ini\.sh|bash[[:space:]]+<|sh\.sh|t\.sh|k\.sh|f\.sh|mod2\.sh|mod3\.sh)/d' "$hist_file" 2>/dev/null || true
+            history -c 2>/dev/null || true
+            history -r "$hist_file" 2>/dev/null || true
+        fi
+
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            echo "[OK] Удалены: /root/report_*.txt, /root/.mod2_profile.env, /tmp/*, /var/tmp/cb_*, /raid/.cb_*, кэш apt."
+            echo "[OK] История команд (.bash_history) очищена от curl/clck.ru, рабочие команды сохранены."
+            echo "Для ручной проверки после перезагрузки выполните: ls -la /root /tmp /var/tmp && history | tail -n 20"
+        else
+            echo "[OK] Removed: /root/report_*.txt, /root/.mod2_profile.env, /tmp/*, /var/tmp/cb_*, /raid/.cb_*, apt cache."
+            echo "[OK] Command history (.bash_history) cleaned from curl/clck.ru; admin commands kept."
+            echo "To verify after reboot run: ls -la /root /tmp /var/tmp && history | tail -n 20"
+        fi
+
+        local rb_ans=""
+        printf "Reboot now? / Перезагрузить сейчас? [Y/n]: "
+        read -r rb_ans || true
+        rb_ans="${rb_ans:-Y}"
+        case "${rb_ans,,}" in
+            y|yes|д|да)
+                sync
+                sleep 2
+                reboot
+                ;;
+            *)
+                echo "Reboot cancelled / Перезагрузка отменена."
+                ;;
+        esac
+    }
+
+    local choice="" cur_machine="" target_m=""
+
     while true; do
-        read -r -p "[ВОПРОС] ${prompt} (${hint}): " answer </dev/tty
-        answer="${answer:-$default}"
-        case "$answer" in
-            [YyДд]*) return 0 ;;
-            [NnНн]*) return 1 ;;
-            *) echo "[ВНИМАНИЕ] Введите y (да) или n (нет)." ;;
+        cur_machine="$(detect_machine_name)"
+        echo ""
+        echo "> 1. Russian. Relevance test: Вы видите русский язык в этой строке? If not - click for download."
+        echo "> 2. Mod 1. ISP —> HQ-RTR —> BR-RTR —> HQ-SRV —> HQ-CLI —> BR-FW (if there is) —> BR-SRV."
+        echo "> 3. Mod 1. Proverka - (Guide for ${cur_machine})."
+        echo "> 4. Mod 2."
+        echo "> 5. Mod 2. Proverka - (Guide for ${cur_machine})."
+        echo "> 6. Mod 3. HQ-SRV —> ISP —> BR-SRV —> HQ-CLI."
+        echo "> 7. Mod 3. Proverka - (Guide for ${cur_machine})."
+        echo "> 8. Reboot. Delete all logs and other junk."
+        echo ""
+        if [ "$SCRIPT_LANG" = "ru" ]; then
+            printf "Выберите пункт (1-8, 0 - выход): "
+        else
+            printf "Select option (1-8, 0 - exit): "
+        fi
+        read -r choice || return 1
+
+        case "$choice" in
+            1)
+                install_russian_no_reboot
+                ;;
+            2)
+                if [ -n "${BASH_VERSION:-}" ]; then
+                    [ -f ./t.sh ] && source ./t.sh || source <(curl -sL clck.ru/3X7bsN)
+                else
+                    bash -c '[ -f ./t.sh ] && source ./t.sh || source <(curl -sL clck.ru/3X7bsN)'
+                fi
+                ;;
+            3)
+                target_m="$(select_guide_machine "$cur_machine")"
+                guide_mod1 "$target_m"
+                ;;
+            4)
+                if [ -n "${BASH_VERSION:-}" ]; then
+                    [ -f ./k.sh ] && source ./k.sh || source <(curl -sL clck.ru/3X9Hae)
+                else
+                    bash -c '[ -f ./k.sh ] && source ./k.sh || source <(curl -sL clck.ru/3X9Hae)'
+                fi
+                ;;
+            5)
+                target_m="$(select_guide_machine "$cur_machine")"
+                guide_mod2 "$target_m"
+                ;;
+            6)
+                if [ -n "${BASH_VERSION:-}" ]; then
+                    [ -f ./f.sh ] && source ./f.sh || source <(curl -sL clck.ru/3XPtw2)
+                else
+                    bash -c '[ -f ./f.sh ] && source ./f.sh || source <(curl -sL clck.ru/3XPtw2)'
+                fi
+                ;;
+            7)
+                target_m="$(select_guide_machine "$cur_machine")"
+                guide_mod3 "$target_m"
+                ;;
+            8)
+                cleanup_and_reboot
+                ;;
+            0|q|exit)
+                return 0
+                ;;
+            *)
+                if [ "$SCRIPT_LANG" = "ru" ]; then
+                    echo "Неверный ввод. Введите число от 1 до 8 (или 0 для выхода)."
+                else
+                    echo "Invalid input. Enter 1-8 (or 0 to exit)."
+                fi
+                ;;
         esac
     done
 }
 
-export -f ask ask_yn
-
-# Установка и мгновенная активация русской локали + шрифта TTY без перезагрузки
-setup_ru_locale() {
-    echo "[ИНФО] Настройка русской локали ru_RU.UTF-8 и кириллического шрифта TTY..."
-    if ! locale -a 2>/dev/null | grep -qiE '^ru_RU\.(utf8|UTF-8)$'; then
-        if command -v apt-get >/dev/null 2>&1; then
-            apt-get update -y >/dev/null 2>&1
-            apt-get install -y glibc-locales console-vt-tools >/dev/null 2>&1
-        fi
-        if ! locale -a 2>/dev/null | grep -qiE '^ru_RU\.(utf8|UTF-8)$'; then
-            localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 >/dev/null 2>&1
-        fi
-    fi
-
-    mkdir -p /etc/sysconfig
-    cat << 'EOF' > /etc/locale.conf
-LANG=ru_RU.UTF-8
-LC_ALL=ru_RU.UTF-8
-EOF
-    cat << 'EOF' > /etc/sysconfig/i18n
-LANG=ru_RU.UTF-8
-SUPPORTED=ru_RU.UTF-8:ru_RU:ru:en_US.UTF-8:en_US:en
-SYSFONT=UniCyr_8x16
-EOF
-
-    export LANG=ru_RU.UTF-8
-    export LC_ALL=ru_RU.UTF-8
-    export LC_MESSAGES=ru_RU.UTF-8
-
-    if command -v setfont >/dev/null 2>&1; then
-        setfont UniCyr_8x16 2>/dev/null || setfont cyr-sun16 2>/dev/null || true
-    fi
-    echo "[OK] Русская локаль ru_RU.UTF-8 активна в текущей сессии без перезагрузки."
-}
-
-# Подключение автоматической подгрузки history в .bashrc
-setup_history_sync() {
-    for rc in /root/.bashrc /home/sshuser/.bashrc; do
-        if [ -f "$rc" ] && ! grep -q "PROMPT_COMMAND=.*history -n" "$rc"; then
-            cat << 'EOF' >> "$rc"
-
-# Синхронизация истории команд стенда
-export HISTSIZE=2000
-export HISTFILESIZE=4000
-export HISTCONTROL=ignoredups
-shopt -s histappend 2>/dev/null
-PROMPT_COMMAND="history -n; ${PROMPT_COMMAND}"
-EOF
-        fi
-    done
-    [ -f /home/sshuser/.bashrc ] && chown sshuser:sshuser /home/sshuser/.bashrc 2>/dev/null || true
-}
-
-# Автоопределение предполагаемой роли узла (для подсказки по умолчанию)
-guess_node() {
-    local hn
-    hn="$(hostname -s 2>/dev/null | tr '[:lower:]' '[:upper:]')"
-    case "$hn" in
-        ISP|HQ-RTR|BR-RTR|BR-FW|HQ-SRV|BR-SRV|HQ-CLI) echo "$hn"; return ;;
-    esac
-    local ips
-    ips="$(ip -4 -o addr show 2>/dev/null | awk '{print $4}')"
-    if echo "$ips" | grep -q "172.16.1.1/"; then echo "ISP"
-    elif echo "$ips" | grep -q "172.16.1.2/"; then echo "HQ-RTR"
-    elif echo "$ips" | grep -q "172.16.2.2/"; then echo "BR-RTR"
-    elif echo "$ips" | grep -q "10.0.0.2/"; then echo "BR-FW"
-    elif echo "$ips" | grep -q "192.168.100.2/"; then echo "HQ-SRV"
-    elif echo "$ips" | grep -q "192.168.10.2/"; then echo "BR-SRV"
-    elif echo "$ips" | grep -q "192.168.200."; then echo "HQ-CLI"
-    else echo "HQ-SRV"
-    fi
-}
-
-# Факт-чекинг всех служб выбранного узла
-run_node_factcheck() {
-    local node="$1"
-    echo "+==================================================================+"
-    echo "| ФАКТ-ЧЕКИНГ И ДИАГНОСТИКА УЗЛА: $node"
-    echo "+==================================================================+"
-    echo "[ИНФО] Hostname: $(hostname -f 2>/dev/null || hostname)"
-    echo "[ИНФО] Локаль: $(locale | grep LANG=)"
-    echo "[ИНФО] Часовой пояс: $(timedatectl 2>/dev/null | awk -F': ' '/Time zone/{print $2}')"
-    echo "[ИНФО] Сетевые интерфейсы:"
-    ip -4 -br addr show | awk '{printf "  - %-14s %-10s %s\n", $1, $2, $3}'
-
-    case "$node" in
-        ISP)
-            echo "[ПРОВЕРКА] IP Forward: $(cat /proc/sys/net/ipv4/ip_forward)"
-            iptables -t nat -L POSTROUTING -n -v 2>/dev/null | grep -q MASQUERADE && echo "[OK] NAT MASQUERADE активен" || echo "[ОШИБКА] NAT MASQUERADE отсутствует"
-            ;;
-        HQ-RTR|BR-RTR)
-            ip -br addr show gre1 2>/dev/null && echo "[OK] Туннель gre1 поднят" || echo "[ВНИМАНИЕ] Туннель gre1 не найден"
-            systemctl is-active --quiet frr && echo "[OK] Маршрутизация FRR (OSPF) активна" || echo "[ОШИБКА] FRR не запущен"
-            systemctl is-active --quiet chronyd && echo "[OK] NTP-сервер Chrony активен" || echo "[ВНИМАНИЕ] Chrony не запущен"
-            [ "$node" = "HQ-RTR" ] && { systemctl is-active --quiet dhcpd && echo "[OK] DHCP-сервер активен" || echo "[ВНИМАНИЕ] DHCP-сервер не запущен"; }
-            ;;
-        BR-FW)
-            echo "[ПРОВЕРКА] IP Forward: $(cat /proc/sys/net/ipv4/ip_forward)"
-            iptables -L -n | head -n 15
-            ;;
-        BR-SRV)
-            systemctl is-active --quiet samba && echo "[OK] Контроллер домена Samba AD DC работает" || echo "[ОШИБКА] Samba AD DC не запущен"
-            samba-tool user list 2>/dev/null | tr '\n' ' ' && echo ""
-            systemctl is-active --quiet fail2ban && echo "[OK] Fail2ban активен" || echo "[ВНИМАНИЕ] Fail2ban не запущен"
-            ;;
-        HQ-SRV)
-            systemctl is-active --quiet bind && echo "[OK] DNS BIND9 работает" || echo "[ОШИБКА] BIND9 не работает"
-            [ -b /dev/md0 ] && echo "[OK] RAID0 /dev/md0 собран" || echo "[ВНИМАНИЕ] RAID0 /dev/md0 не найден"
-            systemctl is-active --quiet nfs-server && echo "[OK] NFS-сервер работает" || echo "[ВНИМАНИЕ] NFS не запущен"
-            systemctl is-active --quiet docker && echo "[OK] Docker работает" || echo "[ОШИБКА] Docker не запущен"
-            docker ps --format "  Контейнер: {{.Names}} ({{.Status}}) -> {{.Ports}}" 2>/dev/null
-            systemctl is-active --quiet httpd2 && echo "[OK] Веб-сервер Apache2 работает" || echo "[ВНИМАНИЕ] Apache2 не запущен"
-            systemctl is-active --quiet mariadb && echo "[OK] СУБД MariaDB работает" || echo "[ВНИМАНИЕ] MariaDB не запущена"
-            systemctl is-active --quiet cups && echo "[OK] Сервер печати CUPS работает" || echo "[ВНИМАНИЕ] CUPS не запущен"
-            systemctl is-active --quiet atop && echo "[OK] Мониторинг atop работает" || echo "[ВНИМАНИЕ] atop не запущен"
-            systemctl is-active --quiet fail2ban && echo "[OK] Fail2ban работает" || echo "[ВНИМАНИЕ] Fail2ban не запущен"
-            ss -tulpn | grep -q ":9877" && echo "[OK] Кибер Бэкап (порт 9877) работает" || echo "[ВНИМАНИЕ] Порт 9877 Кибер Бэкапа не слушается"
-            ;;
-        HQ-CLI)
-            mountpoint -q /mnt/nfs && echo "[OK] NFS примонтирован в /mnt/nfs" || echo "[ВНИМАНИЕ] /mnt/nfs не примонтирован"
-            [ -d /backup ] && echo "[OK] Каталог /backup готов" || echo "[ВНИМАНИЕ] /backup отсутствует"
-            systemctl is-active --quiet fail2ban && echo "[OK] Fail2ban работает" || echo "[ВНИМАНИЕ] Fail2ban не запущен"
-            ;;
-    esac
-    echo "+==================================================================+"
-}
-
-# Санитарная очистка следов запуска скриптов с сохранением полезной истории команд
-flush_clean_history() {
-    echo "[ИНФО] Очистка временных файлов и удаление следов запуска скриптов из history..."
-    for hf in /root/.bash_history /home/sshuser/.bash_history; do
-        if [ -f "$hf" ]; then
-            sed -i -E '/(\/sh\.sh|\/t\.sh|\/k\.sh|\/f\.sh|source .*sh\.sh|bash .*\.sh|chmod \+x .*\.sh)/d' "$hf"
-        fi
-    done
-    rm -rf /tmp/cb_install /tmp/cb_agent /tmp/cb_cookies.txt /tmp/iso_extract_* 2>/dev/null
-    history -c
-    history -r /root/.bash_history 2>/dev/null
-    echo "[OK] Следы запуска скриптов удалены, рабочие команды в history сохранены."
-}
-
-if ask_yn "Настроить и активировать русский язык (ru_RU.UTF-8) без перезагрузки?" "y"; then
-    setup_ru_locale
-fi
-setup_history_sync
-
-DETECTED="$(guess_node)"
-echo "+------------------------------------------------------------------+"
-echo "| ВЫБОР РОЛИ ТЕКУЩЕЙ ВИРТУАЛЬНОЙ МАШИНЫ (Автоопределено: $DETECTED)"
-echo "+------------------------------------------------------------------+"
-echo "| 1) ISP     - Провайдер (172.16.1.1 / 172.16.2.1 / 10.0.0.1)"
-echo "| 2) HQ-RTR  - Маршрутизатор главного офиса HQ"
-echo "| 3) BR-RTR  - Маршрутизатор филиала BR"
-echo "| 4) BR-FW   - Межсетевой экран филиала BR"
-echo "| 5) HQ-SRV  - Сервер главного офиса HQ"
-echo "| 6) BR-SRV  - Контроллер домена Samba AD филиала BR"
-echo "| 7) HQ-CLI  - Клиентская рабочая станция главного офиса HQ"
-echo "+------------------------------------------------------------------+"
-
-DEFAULT_NUM="5"
-case "$DETECTED" in
-    ISP) DEFAULT_NUM="1" ;;
-    HQ-RTR) DEFAULT_NUM="2" ;;
-    BR-RTR) DEFAULT_NUM="3" ;;
-    BR-FW) DEFAULT_NUM="4" ;;
-    HQ-SRV) DEFAULT_NUM="5" ;;
-    BR-SRV) DEFAULT_NUM="6" ;;
-    HQ-CLI) DEFAULT_NUM="7" ;;
-esac
-
-ask "Выберите номер текущей машины [1-7]" "$DEFAULT_NUM" NODE_NUM
-case "$NODE_NUM" in
-    1) TARGET_NODE="ISP" ;;
-    2) TARGET_NODE="HQ-RTR" ;;
-    3) TARGET_NODE="BR-RTR" ;;
-    4) TARGET_NODE="BR-FW" ;;
-    5) TARGET_NODE="HQ-SRV" ;;
-    6) TARGET_NODE="BR-SRV" ;;
-    7) TARGET_NODE="HQ-CLI" ;;
-    *) echo "[ОШИБКА] Неверный номер машины."; return 1 2>/dev/null || exit 1 ;;
-esac
-
-export TARGET_NODE
-
-while true; do
-    echo ""
-    echo "+==================================================================+"
-    echo "| МЕНЮ УПРАВЛЕНИЯ СТЕНДОМ ALT SERVER 11.1 | УЗЕЛ: $TARGET_NODE"
-    echo "+==================================================================+"
-    echo "| 1) Запустить Модуль 1 (t.sh) - Сеть, VLAN, GRE, OSPF, DHCP, SSH"
-    echo "| 2) Запустить Модуль 2 (k.sh) - Samba AD, RAID0, NFS, Docker, Web, Ansible"
-    echo "| 3) Запустить Модуль 3 (f.sh) - УЦ, CUPS, atop, Fail2ban, Кибер Бэкап"
-    echo "| 4) Выполнить ВСЕ модули последовательно (1 -> 2 -> 3)"
-    echo "| 5) Запустить полную проверку Модуля 3 (check_mod3_all)"
-    echo "| 6) Выполнить общий факт-чекинг всех служб узла $TARGET_NODE"
-    echo "| 7) Повторно применить русскую локаль (ru_RU.UTF-8)"
-    echo "| 8) Очистить временные файлы и следы скриптов из history"
-    echo "| 0) Выход в терминал"
-    echo "+==================================================================+"
-    ask "Выберите пункт меню [0-8]" "1" MENU_CHOICE
-
-    case "$MENU_CHOICE" in
-        1)
-            bash "$SCRIPT_DIR/t.sh" "$TARGET_NODE"
-            history -r /root/.bash_history 2>/dev/null
-            ;;
-        2)
-            bash "$SCRIPT_DIR/k.sh" "$TARGET_NODE"
-            history -r /root/.bash_history 2>/dev/null
-            ;;
-        3)
-            bash "$SCRIPT_DIR/f.sh" "$TARGET_NODE"
-            history -r /root/.bash_history 2>/dev/null
-            ;;
-        4)
-            bash "$SCRIPT_DIR/t.sh" "$TARGET_NODE"
-            bash "$SCRIPT_DIR/k.sh" "$TARGET_NODE"
-            bash "$SCRIPT_DIR/f.sh" "$TARGET_NODE"
-            history -r /root/.bash_history 2>/dev/null
-            ;;
-        5)
-            bash "$SCRIPT_DIR/f.sh" "$TARGET_NODE" "--check-only"
-            ;;
-        6)
-            run_node_factcheck "$TARGET_NODE"
-            ;;
-        7)
-            setup_ru_locale
-            ;;
-        8)
-            flush_clean_history
-            ;;
-        0)
-            history -r /root/.bash_history 2>/dev/null
-            echo "[OK] Работа лаунчера завершена. Проверьте историю команд клавишей ВВЕРХ."
-            break
-            ;;
-        *)
-            echo "[ВНИМАНИЕ] Введите число от 0 до 8."
-            ;;
-    esac
-done
+launcher_menu "$@"
