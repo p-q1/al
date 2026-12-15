@@ -1,59 +1,177 @@
 #!/bin/bash
+# launcher.sh — Меню модулей 1-3 для ALT Linux
+# Запуск: source <(curl -sL <URL>)
+#
+# Скрипт сам устанавливает русскую локаль ДО показа русского текста.
+# Если локаль не установилась — форсирует UTF-8, чтобы кириллица отображалась.
 
+# =========================================================================
+# ЗАЩИТА ОТ ПРЯМОГО ЗАПУСКА
+# (сообщение на английском — локаль ещё не проверена)
+# =========================================================================
 if [ -n "${BASH_VERSION:-}" ] && [ "${BASH_SOURCE[0]:-}" = "$0" ]; then
-    echo "Ошибка запуска: используйте source <(curl -sL ...)"
+    echo "Error: this script must be SOURCED, not executed."
+    echo "Use: source <(curl -sL <URL>)"
     return 1 2>/dev/null || exit 1
 fi
 
-# ---------- TUI-таблица мостов Proxmox ----------
+# =========================================================================
+# ПРОВЕРКА ROOT
+# =========================================================================
+if [ "${EUID:-$(id -u)}" -ne 0 ]; then
+    echo "Error: root privileges required."
+    echo "Run: sudo -i"
+    return 1
+fi
+
+# =========================================================================
+# ПРОВЕРКА CURL
+# =========================================================================
+if ! command -v curl >/dev/null 2>&1; then
+    echo "Error: curl is not installed."
+    echo "Run: apt-get update && apt-get install -y curl"
+    return 1
+fi
+
+# =========================================================================
+# BOOTSTRAP: УСТАНОВКА РУССКОЙ ЛОКАЛИ
+# (выполняется ДО любого русского текста)
+# =========================================================================
+bootstrap_russian_locale() {
+    # Уже установлена?
+    if locale -a 2>/dev/null | grep -qi '^ru_RU'; then
+        return 0
+    fi
+
+    echo "[*] Installing Russian locale (this may take a moment)..."
+    apt-get update -y >/dev/null 2>&1 || true
+
+    # Пакеты локалей в ALT Linux
+    apt-get install -y glibc-locales 2>/dev/null || \
+        apt-get install -y glibc-locales-i18n 2>/dev/null || true
+
+    # Генерация через localedef
+    if [ -f /usr/share/i18n/SUPPORTED ] && \
+       grep -q 'ru_RU\.UTF-8' /usr/share/i18n/SUPPORTED 2>/dev/null; then
+        localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 2>/dev/null || true
+    fi
+
+    # Альтернативные способы генерации
+    if command -v locale-gen >/dev/null 2>&1; then
+        locale-gen ru_RU.UTF-8 2>/dev/null || true
+    fi
+    if command -v control >/dev/null 2>&1; then
+        control locale ru_RU.UTF-8 2>/dev/null || true
+    fi
+
+    # Проверка результата
+    if locale -a 2>/dev/null | grep -qi '^ru_RU'; then
+        echo "[+] Russian locale installed successfully."
+        return 0
+    fi
+
+    echo "[!] WARNING: Russian locale could not be installed."
+    echo "[!] Continuing in UTF-8 mode; Cyrillic should still display."
+    return 1
+}
+
+# =========================================================================
+# УСТАНОВКА ЛОКАЛИ + ФОЛБЭК
+# =========================================================================
+if bootstrap_russian_locale; then
+    export LANG=ru_RU.UTF-8
+    export LC_ALL=ru_RU.UTF-8
+else
+    # Фолбэк: хотя бы UTF-8, чтобы кириллица корректно отображалась
+    if locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$|^C\.utf-?8$'; then
+        export LANG=en_US.UTF-8
+    else
+        export LANG=C.UTF-8
+    fi
+fi
+
+# =========================================================================
+# TUI: ТАБЛИЦА МОСТОВ PROXMOX
+# (без указания подсетей — у каждого стенда свои)
+# =========================================================================
 show_bridge_table() {
-    printf '\n\033[1;36m╔══════════════════════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
-    printf '\033[1;36m║                          ТАБЛИЦА МОСТОВ PROXMOX (ПРОВЕРЬТЕ ПЕРЕД РАБОТОЙ!)                    ║\033[0m\n'
-    printf '\033[1;36m╠════╦═══════════════════════╦══════════════════════╦══════════════════════════════════════════╣\033[0m\n'
-    printf '\033[1;36m║ №  ║ Мост (Proxmox)        ║ Подсеть              ║ Кого подключаем (net0, net1 и т.д.)      ║\033[0m\n'
-    printf '\033[1;36m╠════╬═══════════════════════╬══════════════════════╬══════════════════════════════════════════╣\033[0m\n'
-    printf '\033[0m║ 1  ║ vmbr0 (NAT/Bridge)    ║ Ваша сеть            ║ ISP (net0)                               ║\033[0m\n'
-    printf '\033[0m║ 2  ║ vmbr1                 ║ 172.16.30.0/28       ║ ISP (net1), HQ-RTR (net0)                ║\033[0m\n'
-    printf '\033[0m║ 3  ║ vmbr2                 ║ 172.16.40.0/28       ║ ISP (net2), BR-RTR (net0)                ║\033[0m\n'
-    printf '\033[0m║ 4  ║ vmbr3                 ║ 192.168.100.0/27     ║ HQ-RTR (net1 - ens20), HQ-SRV (net0)     ║\033[0m\n'
-    printf '\033[0m║ 5  ║ vmbr4                 ║ 192.168.200.0/28     ║ HQ-RTR (net2 - ens21), HQ-CLI (net0)     ║\033[0m\n'
-    printf '\033[0m║ 6  ║ vmbr5                 ║ 192.168.30.0/30      ║ BR-RTR (net1 - ens20), BR-FW (net0)      ║\033[0m\n'
-    printf '\033[0m║ 7  ║ vmbr6                 ║ 192.168.0.0/28       ║ BR-FW (net1 - ens20), BR-SRV (net0)      ║\033[0m\n'
-    printf '\033[1;36m╚════╩═══════════════════════╩══════════════════════╩══════════════════════════════════════════╝\033[0m\n'
+    printf '\n\033[1;36m'
+    cat <<'EOF'
+╔════╦═══════════════════════╦══════════════════════════════════════╗
+║ №  ║ Мост (Proxmox)        ║ Кого подключаем (net0, net1 и т.д.)  ║
+╠════╬═══════════════════════╬══════════════════════════════════════╣
+║ 1  ║ vmbr0 (NAT/Bridge)    ║ ISP (net0)                           ║
+║ 2  ║ vmbr1                 ║ ISP (net1), HQ-RTR (net0)            ║
+║ 3  ║ vmbr2                 ║ ISP (net2), BR-RTR (net0)            ║
+║ 4  ║ vmbr3                 ║ HQ-RTR (net1/ens20), HQ-SRV (net0)   ║
+║ 5  ║ vmbr4                 ║ HQ-RTR (net2/ens21), HQ-CLI (net0)   ║
+║ 6  ║ vmbr5                 ║ BR-RTR (net1/ens20), BR-FW (net0)    ║
+║ 7  ║ vmbr6                 ║ BR-FW (net1/ens20), BR-SRV (net0)    ║
+╚════╩═══════════════════════╩══════════════════════════════════════════╝
+EOF
+    printf '\033[0m\n'
+    echo "  ВАЖНО: подсети (IP-адреса) у каждого стенда свои — настраиваются вручную."
+    echo "  Эта таблица показывает только структуру связей (кто к какому мосту подключён)."
     echo ""
 }
 
-# ---------- Краткий гайд по тестированию ----------
+# =========================================================================
+# TUI: КРАТКИЙ ГАЙД ПО ТЕСТИРОВАНИЮ
+# (без конкретных IP — только плейсхолдеры)
+# =========================================================================
 show_testing_guide() {
-    printf '\n\033[1;33m╔══════════════════════════════════════════════════════════════════════════════════════════════╗\033[0m\n'
-    printf '\033[1;33m║                    КРАТКИЙ ГАЙД ПО ТЕСТИРОВАНИЮ (ПО ЗАДАНИЯМ)                                ║\033[0m\n'
-    printf '\033[1;33m╠══════════════════════════════════════════════════════════════════════════════════════════════╣\033[0m\n'
-    echo -e "\033[1mЗадание 1 (Сеть и маршрутизация):\033[0m"
-    echo "  • На ISP: ip a (ens19/20/21), ping 172.16.1.2, ping 172.16.2.2"
-    echo "  • На HQ-RTR: ip r, ping 172.16.1.1, ping 192.168.100.2"
-    echo "  • На BR-RTR: ip r, ping 172.16.2.1, ping 192.168.0.2"
-    echo -e "\033[1mЗадание 2 (RAID + NFS на HQ-SRV):\033[0m"
-    echo "  • На HQ-SRV: mdadm --detail /dev/md0, df -h /raid, exportfs -s"
-    echo "  • На HQ-CLI: showmount -e hq-srv.au-team.irpo, mount | grep nfs"
-    echo -e "\033[1mЗадание 3 (Samba DC + пользователи):\033[0m"
-    echo "  • На BR-SRV: samba-tool domain level show, samba-tool group listmembers hq"
-    echo "  • На HQ-CLI: wbinfo -u (или getent passwd hquser1), id hquser1"
-    echo -e "\033[1mЗадание 4 (Chrony):\033[0m"
-    echo "  • На всех: chronyc -n sources, chronyc -n tracking (Leap status = Normal)"
-    echo -e "\033[1mЗадание 5 (SSH и Ansible):\033[0m"
-    echo "  • На HQ-SRV: ansible all -m ping (из /etc/ansible)"
-    echo -e "\033[1mЗадание 6 (Docker):\033[0m"
-    echo "  • На BR-SRV: docker ps, curl http://localhost:8080"
-    echo -e "\033[1mЗадание 7 (Веб-приложение):\033[0m"
-    echo "  • На HQ-SRV: curl http://127.0.0.1:80"
-    echo "  • С ISP: curl -u WEB:P@ssw0rd http://web.au-team.irpo"
-    echo -e "\033[1;33m╚══════════════════════════════════════════════════════════════════════════════════════════════╝\033[0m\n"
+    printf '\n\033[1;33m'
+    cat <<'EOF'
+╔══════════════════════════════════════════════════════════════════════╗
+║                    КРАТКИЙ ГАЙД ПО ТЕСТИРОВАНИЮ                      ║
+╚══════════════════════════════════════════════════════════════════════╝
+EOF
+    printf '\033[0m\n'
+    cat <<'EOF'
+Задание 1 (Сеть и маршрутизация):
+  • На ISP:     ip a ; ping <HQ_RTR_EXT_IP> ; ping <BR_RTR_EXT_IP>
+  • На HQ-RTR:  ip r ; ping <ISP_IP> ; ping <HQ_SRV_IP>
+  • На BR-RTR:  ip r ; ping <ISP_IP> ; ping <BR_SRV_IP>
+
+Задание 2 (RAID + NFS на HQ-SRV):
+  • HQ-SRV:     mdadm --detail /dev/md0 ; df -h /raid ; exportfs -s
+  • HQ-CLI:     showmount -e <HQ_SRV_IP> ; mount | grep nfs
+
+Задание 3 (Samba DC + пользователи + sudo):
+  • BR-SRV:     samba-tool domain level show
+                samba-tool group listmembers hq
+  • HQ-CLI:     wbinfo -u   (или  getent passwd hquser1)
+                id hquser1
+                sudo -l -U hquser1
+
+Задание 4 (Chrony):
+  • Все узлы:   chronyc -n sources ; chronyc -n tracking
+                (Leap status должен быть "Normal")
+
+Задание 5 (SSH и Ansible):
+  • BR-SRV:     cd /etc/ansible && ansible all -m ping
+                ansible all -m command -a 'uptime'
+
+Задание 6 (Docker):
+  • BR-SRV:     docker ps
+                curl http://127.0.0.1:<DOCKER_PORT>
+
+Задание 7 (Веб-приложение):
+  • HQ-SRV:     curl http://127.0.0.1:<WEB_PORT>
+  • ISP:        curl -u <PROXY_USER>:<PROXY_PASS> http://web.<DOMAIN>
+
+EOF
 }
 
-# ---------- Установка зависимостей для каждого модуля ----------
+# =========================================================================
+# УСТАНОВКА ЗАВИСИМОСТЕЙ ДЛЯ ВЫБРАННОГО МОДУЛЯ
+# =========================================================================
 install_deps_for_module() {
     local module_num="$1"
-    apt-get update -y >/dev/null 2>&1
+
+    echo ""
+    echo "[*] Установка зависимостей для Модуля ${module_num}..."
+    apt-get update -y >/dev/null 2>&1 || true
 
     case "$module_num" in
         1)
@@ -66,10 +184,10 @@ install_deps_for_module() {
                 php8.3-mysqlnd-mysqli mariadb-server task-samba-dc ansible \
                 docker-engine docker-compose-v2 task-auth-ad-sssd
 
-            # Для HQ-CLI дополнительно yandex-browser
+            # Для HQ-CLI — браузер
             if [ "$(hostname -s 2>/dev/null || hostname)" = "hq-cli" ]; then
                 apt-get install -y yandex-browser-stable 2>/dev/null || \
-                apt-get install -y yandex-browser 2>/dev/null || true
+                    apt-get install -y yandex-browser 2>/dev/null || true
             fi
             ;;
         3)
@@ -81,41 +199,33 @@ install_deps_for_module() {
                 apt-get install -y yandex-browser 2>/dev/null || true
             ;;
     esac
+
+    echo "[+] Готово."
 }
 
-# ---------- Основное меню ----------
+# =========================================================================
+# ГЛАВНОЕ МЕНЮ
+# =========================================================================
 launcher_menu() {
-    if [ -n "${BASH_VERSION:-}" ]; then
-        set -u
-        trap 'set +u' RETURN
-    fi
-
-    if [ "${EUID:-$(id -u)}" -ne 0 ]; then
-        echo "Нужны права root (sudo -i)"
-        return 1
-    fi
-
-    if ! command -v curl >/dev/null 2>&1; then
-        echo "Ошибка: curl не установлен (apt-get update && apt-get install -y curl)"
-        return 1
-    fi
-
     local choice=""
 
     while true; do
-        echo ""
-        echo "╔══════════════════════════════════════════════╗"
-        echo "║        ГЛАВНОЕ МЕНЮ (МОДУЛИ 1-3)            ║"
-        echo "╠══════════════════════════════════════════════╣"
-        echo "║  1 - Модуль 1 (Сеть, маршрутизация)         ║"
-        echo "║  2 - Модуль 2 (AD, RAID, NFS, Web, Docker)  ║"
-        echo "║  3 - Модуль 3 (Интеграция и сервисы)        ║"
-        echo "╠══════════════════════════════════════════════╣"
-        echo "║  8 - Показать таблицу мостов Proxmox        ║"
-        echo "║  9 - Гайд по тестированию                   ║"
-        echo "║  0 - Выход                                  ║"
-        echo "╚══════════════════════════════════════════════╝"
-        printf "Выберите действие: "
+        printf '\n\033[1;37m'
+        cat <<'EOF'
+╔══════════════════════════════════════════════╗
+║           ГЛАВНОЕ МЕНЮ (МОДУЛИ 1-3)          ║
+╠══════════════════════════════════════════════╣
+║  1 - Модуль 1 (Сеть, маршрутизация)          ║
+║  2 - Модуль 2 (AD, RAID, NFS, Web, Docker)   ║
+║  3 - Модуль 3 (Интеграция и сервисы)         ║
+╠══════════════════════════════════════════════╣
+║  8 - Таблица мостов Proxmox                  ║
+║  9 - Гайд по тестированию                    ║
+║  0 - Выход                                   ║
+╚══════════════════════════════════════════════╝
+EOF
+        printf '\033[0m'
+        printf "Выбор: "
         read -r choice || return 1
 
         case "$choice" in
@@ -127,9 +237,9 @@ launcher_menu() {
         esac
     done
 
-    # Устанавливаем зависимости перед запуском выбранного модуля
     install_deps_for_module "$choice"
 
+    # Запуск выбранного модуля
     if [ -n "${BASH_VERSION:-}" ]; then
         case "$choice" in
             1) source <(curl -sL clck.ru/3X7bsN) ;;
