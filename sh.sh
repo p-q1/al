@@ -1,20 +1,10 @@
 #!/bin/bash
-# launcher.sh — Меню модулей 1-3 для ALT Linux
-# Запуск: source <(curl -sL <URL>)   ИЛИ   bash launcher.sh
 
-# =========================================================================
-# ПРОВЕРКА ROOT
-# =========================================================================
 if [ "${EUID:-$(id -u)}" -ne 0 ]; then
     echo "Error: root privileges required. Run: sudo -i"
     return 1 2>/dev/null || exit 1
 fi
 
-# =========================================================================
-# BOOTSTRAP: ТИХАЯ ПОПЫТКА УСТАНОВКИ РУССКОЙ ЛОКАЛИ
-# (до показа русского меню; если не получится — форсируем UTF-8,
-#  чтобы кириллица всё равно отобразилась в UTF-8-терминале)
-# =========================================================================
 if ! locale -a 2>/dev/null | grep -qi '^ru_RU'; then
     apt-get update -y >/dev/null 2>&1 || true
     apt-get install -y glibc-locales >/dev/null 2>&1 || \
@@ -39,9 +29,6 @@ else
     export LC_ALL=C.UTF-8
 fi
 
-# =========================================================================
-# УСТАНОВКА РУССКОГО ЯЗЫКА (вызывается из пункта 1)
-# =========================================================================
 install_russian_locale() {
     echo ""
     echo "[*] Установка русского языка..."
@@ -63,7 +50,6 @@ install_russian_locale() {
     export LANG=ru_RU.UTF-8
     export LC_ALL=ru_RU.UTF-8
 
-    # Персистентность локали
     if [ -f /etc/sysconfig/i18n ]; then
         sed -i '/^LANG=/d;/^LC_ALL=/d;/^SUPPORTED=/d' /etc/sysconfig/i18n
         {
@@ -76,7 +62,6 @@ install_russian_locale() {
         printf 'LANG=ru_RU.UTF-8\nLC_ALL=ru_RU.UTF-8\nSUPPORTED=ru_RU.UTF-8\n' > /etc/sysconfig/i18n
     fi
 
-    # Шрифт консоли
     if [ -f /etc/sysconfig/consolefont ]; then
         sed -i '/^SYSFONT=/d;/^SYSFONTACM=/d' /etc/sysconfig/consolefont
         echo 'SYSFONT=UniCyr_8x16' >> /etc/sysconfig/consolefont
@@ -97,24 +82,21 @@ install_russian_locale() {
     fi
 }
 
-# =========================================================================
-# ПУНКТ 1: ТЕСТ РУССКОГО ЯЗЫКА
-# =========================================================================
 russian_test() {
     echo ""
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo "  ТЕСТ РУССКОГО ЯЗЫКА / RUSSIAN RELEVANCE TEST"
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo ""
     echo "  Тестовая строка / Test line:"
     echo "    >>> Вы видите русский язык в этой строке? <<<"
     echo "    >>> Do you see Russian in this line? <<<"
     echo ""
     echo "  Если вы видите нормальную кириллицу (не ????? и не ÐÐ°Ð·):"
-    echo "      → нажмите Enter для возврата в меню."
+    echo "      -> нажмите Enter для возврата в меню."
     echo ""
     echo "  Если вы видите кракозябры / If you see garbled text:"
-    echo "      → нажмите 'l' (L) для установки русского языка."
+    echo "      -> нажмите 'l' (L) для установки русского языка."
     echo ""
     printf "> "
     read -r ans
@@ -130,42 +112,36 @@ russian_test() {
             ;;
         *)
             echo ""
-            echo "  OK — русский отображается корректно."
+            echo "  OK - русский отображается корректно."
             ;;
     esac
 }
 
-# =========================================================================
-# ПУНКТ 9: ТАБЛИЦА МОСТОВ PROXMOX
-# =========================================================================
 show_bridge_table() {
     printf '\n\033[1;36m'
     cat <<'EOF'
-╔════╦═══════════════════════╦══════════════════════════════════════╗
-║ №  ║ Мост (Proxmox)        ║ Кого подключаем (net0, net1 и т.д.)  ║
-╠════╬═══════════════════════╬══════════════════════════════════════╣
-║ 1  ║ vmbr0 (NAT/Bridge)    ║ ISP (net0)                           ║
-║ 2  ║ vmbr1                 ║ ISP (net1), HQ-RTR (net0)            ║
-║ 3  ║ vmbr2                 ║ ISP (net2), BR-RTR (net0)            ║
-║ 4  ║ vmbr3                 ║ HQ-RTR (net1/ens20), HQ-SRV (net0)   ║
-║ 5  ║ vmbr4                 ║ HQ-RTR (net2/ens21), HQ-CLI (net0)   ║
-║ 6  ║ vmbr5                 ║ BR-RTR (net1/ens20), BR-FW (net0)    ║
-║ 7  ║ vmbr6                 ║ BR-FW (net1/ens20), BR-SRV (net0)    ║
-╚════╩═══════════════════════╩══════════════════════════════════════════╝
++----+-----------------------+--------------------------------------+
+| №  | Мост (Proxmox)        | Кого подключаем (net0, net1 и т.д.)  |
++----+-----------------------+--------------------------------------+
+| 1  | vmbr0 (NAT/Bridge)    | ISP (net0)                           |
+| 2  | vmbr1                 | ISP (net1), HQ-RTR (net0)            |
+| 3  | vmbr2                 | ISP (net2), BR-RTR (net0)            |
+| 4  | vmbr3                 | HQ-RTR (net1/ens20), HQ-SRV (net0)   |
+| 5  | vmbr4                 | HQ-RTR (net2/ens21), HQ-CLI (net0)   |
+| 6  | vmbr5                 | BR-RTR (net1/ens20), BR-FW (net0)    |
+| 7  | vmbr6                 | BR-FW (net1/ens20), BR-SRV (net0)    |
++----+-----------------------+--------------------------------------+
 EOF
     printf '\033[0m\n'
-    echo "  ВАЖНО: подсети (IP-адреса) у каждого стенда свои — настраиваются вручную."
+    echo "  ВАЖНО: подсети (IP-адреса) у каждого стенда свои - настраиваются вручную."
     echo "  Эта таблица показывает только структуру связей (кто к какому мосту подключён)."
     echo ""
 }
 
-# =========================================================================
-# ПУНКТ 3: ГАЙД ПО ПРОВЕРКЕ МОДУЛЯ 1
-# =========================================================================
 show_check_mod1() {
     local m
     echo ""
-    echo "═══ ПРОВЕРКА МОДУЛЯ 1 ═══"
+    echo "=== ПРОВЕРКА МОДУЛЯ 1 ==="
     echo "Выберите машину:"
     echo "  1. ISP"
     echo "  2. HQ-RTR"
@@ -180,8 +156,8 @@ show_check_mod1() {
     case "$m" in
         1) cat <<'EOF'
 
-── Проверка ISP (Модуль 1) ──
-  ip a                          # ens19/20/21 — IP-адреса
+-- Проверка ISP (Модуль 1) --
+  ip a                          # ens19/20/21 - IP-адреса
   ip r                          # default через vmbr0
   ping <HQ_RTR_EXT_IP>          # доступность HQ-RTR
   ping <BR_RTR_EXT_IP>          # доступность BR-RTR
@@ -193,13 +169,13 @@ EOF
             ;;
         2) cat <<'EOF'
 
-── Проверка HQ-RTR (Модуль 1) ──
+-- Проверка HQ-RTR (Модуль 1) --
   ip a                          # ens19 (внешний), ens20 (LAN)
   ip r                          # default через ISP
   ping <ISP_IP>                 # доступность ISP
   ping <HQ_SRV_IP>              # доступность HQ-SRV (LAN)
   ping <HQ_CLI_IP>              # доступность HQ-CLI (LAN)
-  cat /etc/net/ifaces/ens19/resolv.conf   # DNS → HQ-SRV
+  cat /etc/net/ifaces/ens19/resolv.conf   # DNS -> HQ-SRV
   iptables -t nat -L PREROUTING -n -v     # DNAT правила
   iptables -t nat -L POSTROUTING -n -v    # MASQUERADE
   sysctl net.ipv4.ip_forward              # = 1
@@ -208,12 +184,12 @@ EOF
             ;;
         3) cat <<'EOF'
 
-── Проверка BR-RTR (Модуль 1) ──
+-- Проверка BR-RTR (Модуль 1) --
   ip a                          # ens19 (внешний), ens20 (LAN)
   ip r                          # default через ISP
   ping <ISP_IP>                 # доступность ISP
   ping <BR_SRV_IP>              # доступность BR-SRV (LAN)
-  cat /etc/net/ifaces/ens19/resolv.conf   # DNS → HQ-SRV
+  cat /etc/net/ifaces/ens19/resolv.conf   # DNS -> HQ-SRV
   iptables -t nat -L PREROUTING -n -v     # DNAT правила
   iptables -t nat -L POSTROUTING -n -v    # MASQUERADE
   sysctl net.ipv4.ip_forward              # = 1
@@ -222,12 +198,12 @@ EOF
             ;;
         4) cat <<'EOF'
 
-── Проверка HQ-SRV (Модуль 1) ──
-  ip a                          # ens19 — IP в LAN HQ-SRV
+-- Проверка HQ-SRV (Модуль 1) --
+  ip a                          # ens19 - IP в LAN HQ-SRV
   ip r                          # default через HQ-RTR
   ping <HQ_RTR_IP>              # доступность шлюза
   ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS → 127.0.0.1 (BIND)
+  cat /etc/resolv.conf          # DNS -> 127.0.0.1 (BIND)
   systemctl is-active bind
   host -t A <DOMAIN> 127.0.0.1
   host -t SRV _ldap._tcp.<DOMAIN> 127.0.0.1
@@ -235,29 +211,29 @@ EOF
             ;;
         5) cat <<'EOF'
 
-── Проверка HQ-CLI (Модуль 1) ──
-  ip a                          # ens19 — IP в LAN HQ-CLI
+-- Проверка HQ-CLI (Модуль 1) --
+  ip a                          # ens19 - IP в LAN HQ-CLI
   ip r                          # default через HQ-RTR
   ping <HQ_RTR_IP>              # доступность шлюза
   ping <HQ_SRV_IP>              # доступность HQ-SRV
   ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS → HQ-SRV
+  cat /etc/resolv.conf          # DNS -> HQ-SRV
   ping web.<DOMAIN>             # (после развёртывания веба)
 EOF
             ;;
         6) cat <<'EOF'
 
-── Проверка BR-SRV (Модуль 1) ──
-  ip a                          # ens19 — IP в LAN BR-SRV
+-- Проверка BR-SRV (Модуль 1) --
+  ip a                          # ens19 - IP в LAN BR-SRV
   ip r                          # default через BR-RTR
   ping <BR_RTR_IP>              # доступность шлюза
   ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS → HQ-SRV
+  cat /etc/resolv.conf          # DNS -> HQ-SRV
 EOF
             ;;
         7) cat <<'EOF'
 
-── Проверка BR-FW (Модуль 1) ──
+-- Проверка BR-FW (Модуль 1) --
   ip a                          # ens19 (к BR-RTR), ens20 (к BR-SRV)
   ip r                          # default через BR-RTR
   ping <BR_RTR_IP>              # доступность BR-RTR
@@ -274,13 +250,10 @@ EOF
     read -r _
 }
 
-# =========================================================================
-# ПУНКТ 5: ГАЙД ПО ПРОВЕРКЕ МОДУЛЯ 2
-# =========================================================================
 show_check_mod2() {
     local m
     echo ""
-    echo "═══ ПРОВЕРКА МОДУЛЯ 2 ═══"
+    echo "=== ПРОВЕРКА МОДУЛЯ 2 ==="
     echo "Выберите машину:"
     echo "  1. ISP"
     echo "  2. HQ-RTR"
@@ -294,7 +267,7 @@ show_check_mod2() {
     case "$m" in
         1) cat <<'EOF'
 
-── Проверка ISP (Модуль 2) ──
+-- Проверка ISP (Модуль 2) --
   chronyc -n tracking             # Leap status = Normal, Stratum = 5
   chronyc -n sources              # источник (или local stratum)
   systemctl is-active nginx
@@ -302,19 +275,16 @@ show_check_mod2() {
   cat /etc/nginx/sites-available.d/proxy.conf
   cat /etc/nginx/.htpasswd        # файл Basic Auth
   curl -I -H "Host: web.<DOMAIN>" http://127.0.0.1/
-                                    # ожидаем 401 (без пароля)
   curl -I -u WEB:P@ssw0rd -H "Host: web.<DOMAIN>" http://127.0.0.1/
-                                    # ожидаем 200/301/302
   curl -I -H "Host: docker.<DOMAIN>" http://127.0.0.1/
-                                    # ожидаем 200/301/302
 EOF
             ;;
         2) cat <<'EOF'
 
-── Проверка HQ-RTR (Модуль 2) ──
-  cat /etc/net/ifaces/ens19/resolv.conf    # DNS → HQ-SRV + 77.88.8.7
+-- Проверка HQ-RTR (Модуль 2) --
+  cat /etc/net/ifaces/ens19/resolv.conf    # DNS -> HQ-SRV + 77.88.8.7
   getent ahostsv4 hq-srv.<DOMAIN>           # должен резолвиться
-  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080→HQ-SRV:80, 2027→HQ-SRV:2027
+  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080->HQ-SRV:80, 2027->HQ-SRV:2027
   iptables -t nat -L POSTROUTING -n -v      # MASQUERADE
   sysctl net.ipv4.ip_forward                # = 1
   chronyc -n tracking                       # если настроен
@@ -322,19 +292,19 @@ EOF
             ;;
         3) cat <<'EOF'
 
-── Проверка BR-RTR (Модуль 2) ──
+-- Проверка BR-RTR (Модуль 2) --
   chronyc -n tracking                       # синхронизирован с ISP
   chronyc -n sources                        # видит ISP
-  cat /etc/net/ifaces/ens19/resolv.conf     # DNS → HQ-SRV
+  cat /etc/net/ifaces/ens19/resolv.conf     # DNS -> HQ-SRV
   getent ahostsv4 hq-srv.<DOMAIN>           # должен резолвиться
-  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080→BR-SRV:8080, 2027→BR-SRV:2027
+  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080->BR-SRV:8080, 2027->BR-SRV:2027
   iptables -t nat -L POSTROUTING -n -v      # MASQUERADE
   sysctl net.ipv4.ip_forward                # = 1
 EOF
             ;;
         4) cat <<'EOF'
 
-── Проверка HQ-SRV (Модуль 2) ──
+-- Проверка HQ-SRV (Модуль 2) --
   # DNS
   host -t SRV _ldap._tcp.<DOMAIN> 127.0.0.1
   host -t SRV _kerberos._tcp.<DOMAIN> 127.0.0.1
@@ -363,7 +333,7 @@ EOF
             ;;
         5) cat <<'EOF'
 
-── Проверка BR-SRV (Модуль 2) ──
+-- Проверка BR-SRV (Модуль 2) --
   # Samba DC
   samba-tool domain level show
   samba-tool domain passwordsettings show
@@ -392,7 +362,7 @@ EOF
             ;;
         6) cat <<'EOF'
 
-── Проверка HQ-CLI (Модуль 2) ──
+-- Проверка HQ-CLI (Модуль 2) --
   # DNS
   cat /etc/resolv.conf
   getent ahostsv4 br-srv.<DOMAIN>
@@ -428,13 +398,10 @@ EOF
     read -r _
 }
 
-# =========================================================================
-# ПУНКТ 7: ГАЙД ПО ПРОВЕРКЕ МОДУЛЯ 3
-# =========================================================================
 show_check_mod3() {
     local m
     echo ""
-    echo "═══ ПРОВЕРКА МОДУЛЯ 3 ═══"
+    echo "=== ПРОВЕРКА МОДУЛЯ 3 ==="
     echo "Выберите машину:"
     echo "  1. HQ-SRV"
     echo "  2. ISP"
@@ -446,7 +413,7 @@ show_check_mod3() {
     case "$m" in
         1) cat <<'EOF'
 
-── Проверка HQ-SRV (Модуль 3) ──
+-- Проверка HQ-SRV (Модуль 3) --
   systemctl is-active cups        # CUPS
   ss -tln | grep ':631 '          # CUPS слушает 631
   systemctl is-active cyberbackup 2>/dev/null || true
@@ -458,7 +425,7 @@ EOF
             ;;
         2) cat <<'EOF'
 
-── Проверка ISP (Модуль 3) ──
+-- Проверка ISP (Модуль 3) --
   # Проксирование сервисов Модуля 3
   cat /etc/nginx/sites-available.d/proxy.conf | grep -E 'server_name|proxy_pass'
   curl -kI https://cups.<DOMAIN>/ 2>/dev/null || true
@@ -468,7 +435,7 @@ EOF
             ;;
         3) cat <<'EOF'
 
-── Проверка BR-SRV (Модуль 3) ──
+-- Проверка BR-SRV (Модуль 3) --
   samba-tool domain level show
   docker ps
   cd /etc/ansible && ansible all -m ping
@@ -477,7 +444,7 @@ EOF
             ;;
         4) cat <<'EOF'
 
-── Проверка HQ-CLI (Модуль 3) ──
+-- Проверка HQ-CLI (Модуль 3) --
   id hquser1
   sudo -l -U hquser1
   lpstat -h <HQ_SRV_IP>:631 -p 2>/dev/null || lpstat -r
@@ -494,14 +461,11 @@ EOF
     read -r _
 }
 
-# =========================================================================
-# ПУНКТ 8: ОЧИСТКА МУСОРА И ПЕРЕЗАГРУЗКА
-# =========================================================================
 cleanup_and_reboot() {
     echo ""
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo "  ОЧИСТКА ВРЕМЕННЫХ ФАЙЛОВ И ПЕРЕЗАГРУЗКА"
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo ""
 
     echo "[*] Очистка /tmp..."
@@ -528,9 +492,9 @@ cleanup_and_reboot() {
     echo ""
     echo "[+] Очистка завершена."
     echo ""
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo "  ЧТО ПРОВЕРИТЬ ПЕРЕД СДАЧЕЙ"
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     cat <<'EOF'
 
 1. ПРОВЕРИТЬ РАБОТУ:
@@ -562,7 +526,7 @@ cleanup_and_reboot() {
        /etc/sssd/sssd.conf /etc/krb5.conf 2>/dev/null || true
 
 EOF
-    echo "════════════════════════════════════════════════════════════"
+    echo "============================================================"
     echo ""
     printf "Перезагрузить сейчас? [y/N]: "
     read -r ans
@@ -578,9 +542,6 @@ EOF
     esac
 }
 
-# =========================================================================
-# УСТАНОВКА ЗАВИСИМОСТЕЙ ПЕРЕД ЗАПУСКОМ МОДУЛЯ
-# =========================================================================
 install_deps_for_module() {
     local module_num="$1"
     echo ""
@@ -617,35 +578,32 @@ install_deps_for_module() {
     echo "[+] Готово."
 }
 
-# =========================================================================
-# ГЛАВНОЕ МЕНЮ
-# =========================================================================
 launcher_menu() {
     local choice=""
 
     while true; do
         printf '\n'
         cat <<'EOF'
-╔══════════════════════════════════════════════════════════════════════╗
-║                       ГЛАВНОЕ МЕНЮ (МОДУЛИ 1-3)                      ║
-╠══════════════════════════════════════════════════════════════════════╣
-║  1. Russian. Relevance test:                                         ║
-║     «Вы видите русский язык в этой строке?»                          ║
-║     If not — click 1 for download.                                   ║
-║                                                                      ║
-║  2. Mod 1. ISP → HQ-RTR → BR-RTR → HQ-SRV → HQ-CLI → BR-FW → BR-SRV  ║
-║  3. Mod 1. Проверка — Guide for <machine>                            ║
-║                                                                      ║
-║  4. Mod 2. ISP → HQ-RTR → BR-RTR → HQ-SRV → BR-SRV → HQ-CLI          ║
-║  5. Mod 2. Проверка — Guide for <machine>                            ║
-║                                                                      ║
-║  6. Mod 3. HQ-SRV → ISP → BR-SRV → HQ-CLI                            ║
-║  7. Mod 3. Проверка — Guide for <machine>                            ║
-║                                                                      ║
-║  8. Reboot. Delete all logs and junk.                                ║
-║  9. Proxmox bridge table.                                            ║
-║  0. Exit.                                                            ║
-╚══════════════════════════════════════════════════════════════════════╝
++----------------------------------------------------------------------+
+|                       ГЛАВНОЕ МЕНЮ (МОДУЛИ 1-3)                      |
++----------------------------------------------------------------------+
+|  1. Russian. Relevance test:                                         |
+|     "Вы видите русский язык в этой строке?"                          |
+|     If not - click 1 for download.                                   |
+|                                                                      |
+|  2. Mod 1. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV |
+|  3. Mod 1. Проверка - Guide for <machine>                            |
+|                                                                      |
+|  4. Mod 2. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> BR-SRV -> HQ-CLI     |
+|  5. Mod 2. Проверка - Guide for <machine>                            |
+|                                                                      |
+|  6. Mod 3. HQ-SRV -> ISP -> BR-SRV -> HQ-CLI                         |
+|  7. Mod 3. Проверка - Guide for <machine>                            |
+|                                                                      |
+|  8. Reboot. Delete all logs and junk.                                |
+|  9. Proxmox bridge table.                                            |
+|  0. Exit.                                                            |
++----------------------------------------------------------------------+
 EOF
         printf "Выбор: "
         read -r choice || return 1
