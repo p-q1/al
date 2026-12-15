@@ -584,26 +584,18 @@ launcher_menu() {
     while true; do
         printf '\n'
         cat <<'EOF'
-+----------------------------------------------------------------------+
-|                       ГЛАВНОЕ МЕНЮ (МОДУЛИ 1-3)                      |
-+----------------------------------------------------------------------+
-|  1. Russian. Relevance test:                                         |
-|     "Вы видите русский язык в этой строке?"                          |
-|     If not - click 1 for download.                                   |
-|                                                                      |
-|  2. Mod 1. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV |
-|  3. Mod 1. Проверка - Guide for <machine>                            |
-|                                                                      |
-|  4. Mod 2. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> BR-SRV -> HQ-CLI     |
-|  5. Mod 2. Проверка - Guide for <machine>                            |
-|                                                                      |
-|  6. Mod 3. HQ-SRV -> ISP -> BR-SRV -> HQ-CLI                         |
-|  7. Mod 3. Проверка - Guide for <machine>                            |
-|                                                                      |
-|  8. Reboot. Delete all logs and junk.                                |
-|  9. Proxmox bridge table.                                            |
-|  0. Exit.                                                            |
-+----------------------------------------------------------------------+
+  1. Russian. Relevance test:
+     "Вы видите русский язык в этой строке?"
+     If not - click 1 for download.
+  2. Mod 1. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV
+  3. Mod 1. Проверка - Guide for <machine>
+  4. Mod 2. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> BR-SRV -> HQ-CLI
+  5. Mod 2. Проверка - Guide for <machine>
+  6. Mod 3. HQ-SRV -> ISP -> BR-SRV -> HQ-CLI
+  7. Mod 3. Проверка - Guide for <machine> 
+  8. Reboot. Delete all logs and junk.
+  9. Proxmox bridge table.
+  0. Exit. 
 EOF
         printf "Выбор: "
         read -r choice || return 1
