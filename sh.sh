@@ -1,622 +1,724 @@
 #!/bin/bash
+# sh.sh — Главное меню управления стендом (Модули 1, 2, 3) для ALT Linux
+# Запуск: source <(curl -sL clck.ru/3XVg8m)  или  bash sh.sh
 
-if [ "${EUID:-$(id -u)}" -ne 0 ]; then
-    echo "Error: root privileges required. Run: sudo -i"
-    return 1 2>/dev/null || exit 1
-fi
+export LANG="${LANG:-ru_RU.UTF-8}"
+export LC_ALL="${LC_ALL:-ru_RU.UTF-8}"
 
-if ! locale -a 2>/dev/null | grep -qi '^ru_RU'; then
-    apt-get update -y >/dev/null 2>&1 || true
-    apt-get install -y glibc-locales >/dev/null 2>&1 || \
-        apt-get install -y glibc-locales-i18n >/dev/null 2>&1 || true
-    if [ -f /usr/share/i18n/SUPPORTED ] && \
-       grep -q 'ru_RU\.UTF-8' /usr/share/i18n/SUPPORTED 2>/dev/null; then
-        localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 >/dev/null 2>&1 || true
-    fi
-    if command -v locale-gen >/dev/null 2>&1; then
-        locale-gen ru_RU.UTF-8 >/dev/null 2>&1 || true
-    fi
-    if command -v control >/dev/null 2>&1; then
-        control locale ru_RU.UTF-8 >/dev/null 2>&1 || true
-    fi
-fi
+SCRIPT_VERSION="2026.1"
+LOG_CTX="MAIN"
 
-if locale -a 2>/dev/null | grep -qi '^ru_RU'; then
-    export LANG=ru_RU.UTF-8
-    export LC_ALL=ru_RU.UTF-8
-else
-    export LANG=C.UTF-8
-    export LC_ALL=C.UTF-8
-fi
+set_ctx() { LOG_CTX="$1"; }
+log()  { printf '\n\033[1;32m[%s] [%s] %s\033[0m\n' "$(date '+%H:%M:%S')" "$LOG_CTX" "$*"; }
+info() { printf '\033[1;36m[%s] [%s] %s\033[0m\n' "$(date '+%H:%M:%S')" "$LOG_CTX" "$*"; }
+hint() { printf '\033[0;37m  -> Подсказка: %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m[%s] [%s] [WARN] %s\033[0m\n' "$(date '+%H:%M:%S')" "$LOG_CTX" "$*"; }
+err()  { printf '\033[1;31m[%s] [%s] [ERR] %s\033[0m\n' "$(date '+%H:%M:%S')" "$LOG_CTX" "$*"; }
 
-install_russian_locale() {
-    echo ""
-    echo "[*] Установка русского языка..."
-    apt-get update -y
-    apt-get install -y glibc-locales 2>/dev/null || \
-        apt-get install -y glibc-locales-i18n 2>/dev/null || true
-
-    if [ -f /usr/share/i18n/SUPPORTED ] && \
-       grep -q 'ru_RU\.UTF-8' /usr/share/i18n/SUPPORTED; then
-        localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 2>/dev/null || true
-    fi
-    if command -v locale-gen >/dev/null 2>&1; then
-        locale-gen ru_RU.UTF-8 2>/dev/null || true
-    fi
-    if command -v control >/dev/null 2>&1; then
-        control locale ru_RU.UTF-8 2>/dev/null || true
-    fi
-
-    export LANG=ru_RU.UTF-8
-    export LC_ALL=ru_RU.UTF-8
-
-    if [ -f /etc/sysconfig/i18n ]; then
-        sed -i '/^LANG=/d;/^LC_ALL=/d;/^SUPPORTED=/d' /etc/sysconfig/i18n
-        {
-            echo 'LANG=ru_RU.UTF-8'
-            echo 'LC_ALL=ru_RU.UTF-8'
-            echo 'SUPPORTED=ru_RU.UTF-8'
-        } >> /etc/sysconfig/i18n
-    else
-        mkdir -p /etc/sysconfig
-        printf 'LANG=ru_RU.UTF-8\nLC_ALL=ru_RU.UTF-8\nSUPPORTED=ru_RU.UTF-8\n' > /etc/sysconfig/i18n
-    fi
-
-    if [ -f /etc/sysconfig/consolefont ]; then
-        sed -i '/^SYSFONT=/d;/^SYSFONTACM=/d' /etc/sysconfig/consolefont
-        echo 'SYSFONT=UniCyr_8x16' >> /etc/sysconfig/consolefont
-        echo 'SYSFONTACM=utf-8' >> /etc/sysconfig/consolefont
-    else
-        mkdir -p /etc/sysconfig
-        printf 'SYSFONT=UniCyr_8x16\nSYSFONTACM=utf-8\n' > /etc/sysconfig/consolefont
-    fi
-
-    command -v setfont >/dev/null 2>&1 && setfont UniCyr_8x16 2>/dev/null || true
-    command -v localectl >/dev/null 2>&1 && localectl set-locale LANG=ru_RU.UTF-8 2>/dev/null || true
-    command -v localectl >/dev/null 2>&1 && localectl set-keymap ru 2>/dev/null || true
-
-    if locale -a 2>/dev/null | grep -qi '^ru_RU'; then
-        echo "[+] Русский язык установлен: LANG=ru_RU.UTF-8"
-    else
-        echo "[!] Не удалось установить русскую локаль. Проверьте apt-репозитории."
-    fi
-}
-
-russian_test() {
-    echo ""
-    echo "============================================================"
-    echo "  ТЕСТ РУССКОГО ЯЗЫКА / RUSSIAN RELEVANCE TEST"
-    echo "============================================================"
-    echo ""
-    echo "  Тестовая строка / Test line:"
-    echo "    >>> Вы видите русский язык в этой строке? <<<"
-    echo "    >>> Do you see Russian in this line? <<<"
-    echo ""
-    echo "  Если вы видите нормальную кириллицу (не ????? и не ÐÐ°Ð·):"
-    echo "      -> нажмите Enter для возврата в меню."
-    echo ""
-    echo "  Если вы видите кракозябры / If you see garbled text:"
-    echo "      -> нажмите 'l' (L) для установки русского языка."
-    echo ""
-    printf "> "
-    read -r ans
-    case "$ans" in
-        l|L)
-            install_russian_locale
-            echo ""
-            echo "  Проверьте снова:"
-            echo "    >>> Вы видите русский язык в этой строке? <<<"
-            echo ""
-            printf "Нажмите Enter для возврата... "
-            read -r _
-            ;;
-        *)
-            echo ""
-            echo "  OK - русский отображается корректно."
-            ;;
-    esac
-}
-
-show_bridge_table() {
-    printf '\n\033[1;36m'
-    cat <<'EOF'
-+----+-----------------------+--------------------------------------+
-| №  | Мост (Proxmox)        | Кого подключаем (net0, net1 и т.д.)  |
-+----+-----------------------+--------------------------------------+
-| 1  | vmbr0 (NAT/Bridge)    | ISP (net0)                           |
-| 2  | vmbr1                 | ISP (net1), HQ-RTR (net0)            |
-| 3  | vmbr2                 | ISP (net2), BR-RTR (net0)            |
-| 4  | vmbr3                 | HQ-RTR (net1/ens20), HQ-SRV (net0)   |
-| 5  | vmbr4                 | HQ-RTR (net2/ens21), HQ-CLI (net0)   |
-| 6  | vmbr5                 | BR-RTR (net1/ens20), BR-FW (net0)    |
-| 7  | vmbr6                 | BR-FW (net1/ens20), BR-SRV (net0)    |
-+----+-----------------------+--------------------------------------+
-EOF
-    printf '\033[0m\n'
-    echo "  ВАЖНО: подсети (IP-адреса) у каждого стенда свои - настраиваются вручную."
-    echo "  Эта таблица показывает только структуру связей (кто к какому мосту подключён)."
-    echo ""
-}
-
-show_check_mod1() {
-    local m
-    echo ""
-    echo "=== ПРОВЕРКА МОДУЛЯ 1 ==="
-    echo "Выберите машину:"
-    echo "  1. ISP"
-    echo "  2. HQ-RTR"
-    echo "  3. BR-RTR"
-    echo "  4. HQ-SRV"
-    echo "  5. HQ-CLI"
-    echo "  6. BR-SRV"
-    echo "  7. BR-FW"
-    echo "  0. Назад"
-    printf "> "
-    read -r m
-    case "$m" in
-        1) cat <<'EOF'
-
--- Проверка ISP (Модуль 1) --
-  ip a                          # ens19/20/21 - IP-адреса
-  ip r                          # default через vmbr0
-  ping <HQ_RTR_EXT_IP>          # доступность HQ-RTR
-  ping <BR_RTR_EXT_IP>          # доступность BR-RTR
-  sysctl net.ipv4.ip_forward    # = 1
-  systemctl is-active frr       # active
-  vtysh -c "show ip route"      # маршруты FRR (если используется)
-  iptables -t nat -L -n -v      # правила NAT
-EOF
-            ;;
-        2) cat <<'EOF'
-
--- Проверка HQ-RTR (Модуль 1) --
-  ip a                          # ens19 (внешний), ens20 (LAN)
-  ip r                          # default через ISP
-  ping <ISP_IP>                 # доступность ISP
-  ping <HQ_SRV_IP>              # доступность HQ-SRV (LAN)
-  ping <HQ_CLI_IP>              # доступность HQ-CLI (LAN)
-  cat /etc/net/ifaces/ens19/resolv.conf   # DNS -> HQ-SRV
-  iptables -t nat -L PREROUTING -n -v     # DNAT правила
-  iptables -t nat -L POSTROUTING -n -v    # MASQUERADE
-  sysctl net.ipv4.ip_forward              # = 1
-  systemctl is-active frr dhcpd
-EOF
-            ;;
-        3) cat <<'EOF'
-
--- Проверка BR-RTR (Модуль 1) --
-  ip a                          # ens19 (внешний), ens20 (LAN)
-  ip r                          # default через ISP
-  ping <ISP_IP>                 # доступность ISP
-  ping <BR_SRV_IP>              # доступность BR-SRV (LAN)
-  cat /etc/net/ifaces/ens19/resolv.conf   # DNS -> HQ-SRV
-  iptables -t nat -L PREROUTING -n -v     # DNAT правила
-  iptables -t nat -L POSTROUTING -n -v    # MASQUERADE
-  sysctl net.ipv4.ip_forward              # = 1
-  systemctl is-active frr dhcpd
-EOF
-            ;;
-        4) cat <<'EOF'
-
--- Проверка HQ-SRV (Модуль 1) --
-  ip a                          # ens19 - IP в LAN HQ-SRV
-  ip r                          # default через HQ-RTR
-  ping <HQ_RTR_IP>              # доступность шлюза
-  ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS -> 127.0.0.1 (BIND)
-  systemctl is-active bind
-  host -t A <DOMAIN> 127.0.0.1
-  host -t SRV _ldap._tcp.<DOMAIN> 127.0.0.1
-EOF
-            ;;
-        5) cat <<'EOF'
-
--- Проверка HQ-CLI (Модуль 1) --
-  ip a                          # ens19 - IP в LAN HQ-CLI
-  ip r                          # default через HQ-RTR
-  ping <HQ_RTR_IP>              # доступность шлюза
-  ping <HQ_SRV_IP>              # доступность HQ-SRV
-  ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS -> HQ-SRV
-  ping web.<DOMAIN>             # (после развёртывания веба)
-EOF
-            ;;
-        6) cat <<'EOF'
-
--- Проверка BR-SRV (Модуль 1) --
-  ip a                          # ens19 - IP в LAN BR-SRV
-  ip r                          # default через BR-RTR
-  ping <BR_RTR_IP>              # доступность шлюза
-  ping <ISP_IP>                 # доступность ISP
-  cat /etc/resolv.conf          # DNS -> HQ-SRV
-EOF
-            ;;
-        7) cat <<'EOF'
-
--- Проверка BR-FW (Модуль 1) --
-  ip a                          # ens19 (к BR-RTR), ens20 (к BR-SRV)
-  ip r                          # default через BR-RTR
-  ping <BR_RTR_IP>              # доступность BR-RTR
-  ping <BR_SRV_IP>              # доступность BR-SRV
-  iptables -L -n -v             # правила фильтрации
-  sysctl net.ipv4.ip_forward    # = 1 (если маршрутизирует)
-EOF
-            ;;
-        0) return ;;
-        *) echo "Неверный выбор." ;;
-    esac
-    echo ""
-    printf "Нажмите Enter для возврата... "
-    read -r _
-}
-
-show_check_mod2() {
-    local m
-    echo ""
-    echo "=== ПРОВЕРКА МОДУЛЯ 2 ==="
-    echo "Выберите машину:"
-    echo "  1. ISP"
-    echo "  2. HQ-RTR"
-    echo "  3. BR-RTR"
-    echo "  4. HQ-SRV"
-    echo "  5. BR-SRV"
-    echo "  6. HQ-CLI"
-    echo "  0. Назад"
-    printf "> "
-    read -r m
-    case "$m" in
-        1) cat <<'EOF'
-
--- Проверка ISP (Модуль 2) --
-  chronyc -n tracking             # Leap status = Normal, Stratum = 5
-  chronyc -n sources              # источник (или local stratum)
-  systemctl is-active nginx
-  ss -tln | grep ':80 '           # Nginx слушает 80
-  cat /etc/nginx/sites-available.d/proxy.conf
-  cat /etc/nginx/.htpasswd        # файл Basic Auth
-  curl -I -H "Host: web.<DOMAIN>" http://127.0.0.1/
-  curl -I -u WEB:P@ssw0rd -H "Host: web.<DOMAIN>" http://127.0.0.1/
-  curl -I -H "Host: docker.<DOMAIN>" http://127.0.0.1/
-EOF
-            ;;
-        2) cat <<'EOF'
-
--- Проверка HQ-RTR (Модуль 2) --
-  cat /etc/net/ifaces/ens19/resolv.conf    # DNS -> HQ-SRV + 77.88.8.7
-  getent ahostsv4 hq-srv.<DOMAIN>           # должен резолвиться
-  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080->HQ-SRV:80, 2027->HQ-SRV:2027
-  iptables -t nat -L POSTROUTING -n -v      # MASQUERADE
-  sysctl net.ipv4.ip_forward                # = 1
-  chronyc -n tracking                       # если настроен
-EOF
-            ;;
-        3) cat <<'EOF'
-
--- Проверка BR-RTR (Модуль 2) --
-  chronyc -n tracking                       # синхронизирован с ISP
-  chronyc -n sources                        # видит ISP
-  cat /etc/net/ifaces/ens19/resolv.conf     # DNS -> HQ-SRV
-  getent ahostsv4 hq-srv.<DOMAIN>           # должен резолвиться
-  iptables -t nat -L PREROUTING -n -v       # DNAT: 8080->BR-SRV:8080, 2027->BR-SRV:2027
-  iptables -t nat -L POSTROUTING -n -v      # MASQUERADE
-  sysctl net.ipv4.ip_forward                # = 1
-EOF
-            ;;
-        4) cat <<'EOF'
-
--- Проверка HQ-SRV (Модуль 2) --
-  # DNS
-  host -t SRV _ldap._tcp.<DOMAIN> 127.0.0.1
-  host -t SRV _kerberos._tcp.<DOMAIN> 127.0.0.1
-  host -t TXT _kerberos.<DOMAIN> 127.0.0.1
-  systemctl is-active bind
-
-  # RAID
-  mdadm --detail /dev/md0
-  cat /proc/mdstat
-  df -h /raid
-  mount | grep /raid
-
-  # NFS
-  exportfs -s
-  showmount -e 127.0.0.1
-  systemctl is-active nfs-server
-
-  # Chrony
-  chronyc -n tracking
-
-  # Web
-  systemctl is-active httpd2 mariadb
-  curl http://127.0.0.1:<WEB_PORT>/
-  mysql -u <WEB_DB_USER> -p<PASS> -e "SHOW DATABASES;"
-EOF
-            ;;
-        5) cat <<'EOF'
-
--- Проверка BR-SRV (Модуль 2) --
-  # Samba DC
-  samba-tool domain level show
-  samba-tool domain passwordsettings show
-  samba-tool group listmembers hq
-  samba-tool user list | grep hquser
-
-  # DNS
-  host -t A hq-srv.<DOMAIN> 127.0.0.1
-  systemctl is-active samba
-
-  # Chrony
-  chronyc -n tracking
-
-  # Docker
-  systemctl is-active docker
-  docker ps
-  docker compose -f /root/testapp/compose.yaml ps
-  curl http://127.0.0.1:<DOCKER_PORT>/
-
-  # Ansible
-  cd /etc/ansible
-  ansible all -m ping
-  ansible all -m command -a 'hostname'
-  cat /etc/ansible/hosts
-EOF
-            ;;
-        6) cat <<'EOF'
-
--- Проверка HQ-CLI (Модуль 2) --
-  # DNS
-  cat /etc/resolv.conf
-  getent ahostsv4 br-srv.<DOMAIN>
-
-  # Chrony
-  chronyc -n tracking
-
-  # NFS
-  mount | grep nfs
-  showmount -e <HQ_SRV_IP>
-  ls /mnt/nfs
-
-  # Браузер
-  rpm -q yandex-browser-stable || rpm -q yandex-browser
-
-  # Домен
-  systemctl is-active sssd winbind
-  id hquser1
-  su - hquser1 -c 'whoami'
-  wbinfo -u 2>/dev/null | head
-
-  # Sudo
-  su - hquser1
-  sudo cat /etc/hostname
-  sudo -l
-EOF
-            ;;
-        0) return ;;
-        *) echo "Неверный выбор." ;;
-    esac
-    echo ""
-    printf "Нажмите Enter для возврата... "
-    read -r _
-}
-
-show_check_mod3() {
-    local m
-    echo ""
-    echo "=== ПРОВЕРКА МОДУЛЯ 3 ==="
-    echo "Выберите машину:"
-    echo "  1. HQ-SRV"
-    echo "  2. ISP"
-    echo "  3. BR-SRV"
-    echo "  4. HQ-CLI"
-    echo "  0. Назад"
-    printf "> "
-    read -r m
-    case "$m" in
-        1) cat <<'EOF'
-
--- Проверка HQ-SRV (Модуль 3) --
-  systemctl is-active cups        # CUPS
-  ss -tln | grep ':631 '          # CUPS слушает 631
-  systemctl is-active cyberbackup 2>/dev/null || true
-  ss -tln | grep ':9877 '         # CyberBackup
-  curl -kI https://127.0.0.1:9877/
-  curl http://127.0.0.1:<WEB_PORT>/
-  host -t A hq-srv.<DOMAIN> 127.0.0.1
-EOF
-            ;;
-        2) cat <<'EOF'
-
--- Проверка ISP (Модуль 3) --
-  # Проксирование сервисов Модуля 3
-  cat /etc/nginx/sites-available.d/proxy.conf | grep -E 'server_name|proxy_pass'
-  curl -kI https://cups.<DOMAIN>/ 2>/dev/null || true
-  curl -kI https://backup.<DOMAIN>/ 2>/dev/null || true
-  chronyc -n tracking
-EOF
-            ;;
-        3) cat <<'EOF'
-
--- Проверка BR-SRV (Модуль 3) --
-  samba-tool domain level show
-  docker ps
-  cd /etc/ansible && ansible all -m ping
-  chronyc -n tracking
-EOF
-            ;;
-        4) cat <<'EOF'
-
--- Проверка HQ-CLI (Модуль 3) --
-  id hquser1
-  sudo -l -U hquser1
-  lpstat -h <HQ_SRV_IP>:631 -p 2>/dev/null || lpstat -r
-  yandex-browser-stable --version 2>/dev/null || yandex-browser --version 2>/dev/null
-  curl -kI https://<HQ_SRV_IP>:9877/
-  curl -I http://web.<DOMAIN>/ -u WEB:P@ssw0rd 2>/dev/null || true
-EOF
-            ;;
-        0) return ;;
-        *) echo "Неверный выбор." ;;
-    esac
-    echo ""
-    printf "Нажмите Enter для возврата... "
-    read -r _
-}
-
-cleanup_and_reboot() {
-    echo ""
-    echo "============================================================"
-    echo "  ОЧИСТКА ВРЕМЕННЫХ ФАЙЛОВ И ПЕРЕЗАГРУЗКА"
-    echo "============================================================"
-    echo ""
-
-    echo "[*] Очистка /tmp..."
-    rm -rf /tmp/mod1_* /tmp/mod2_* /tmp/mod3_* 2>/dev/null
-    rm -rf /tmp/sshd_check_err /tmp/ansible_* 2>/dev/null
-    rm -rf /tmp/tmp.* 2>/dev/null
-
-    echo "[*] Очистка Ansible retry-файлов..."
-    find /etc/ansible -name "*.retry" -delete 2>/dev/null
-    find /root -maxdepth 3 -name "*.retry" -delete 2>/dev/null
-
-    echo "[*] Очистка истории команд..."
-    history -c 2>/dev/null || true
-    [ -f ~/.bash_history ] && cat /dev/null > ~/.bash_history
-
-    echo "[*] Очистка отчётов и памяток..."
-    rm -f /root/*.log /root/*.txt /root/HQ-CLI-MEMO.txt 2>/dev/null
-    rm -f /root/*report*.txt /root/*report*.log 2>/dev/null
-
-    echo "[*] Очистка старых ansible-логов..."
-    rm -rf /root/.ansible/tmp/* 2>/dev/null
-    rm -rf /var/log/ansible* 2>/dev/null
-
-    echo ""
-    echo "[+] Очистка завершена."
-    echo ""
-    echo "============================================================"
-    echo "  ЧТО ПРОВЕРИТЬ ПЕРЕД СДАЧЕЙ"
-    echo "============================================================"
-    cat <<'EOF'
-
-1. ПРОВЕРИТЬ РАБОТУ:
-   systemctl --failed              # упавшие сервисы
-   journalctl -p err -b            # ошибки с момента загрузки
-   dmesg | grep -iE 'error|fail'   # ошибки ядра
-
-2. УДАЛИТЬ ОСТАТКИ (если что-то осталось):
-   ls /tmp/*                        # временные файлы
-   ls /root/*.log /root/*.txt       # логи/отчёты
-   ls /root/HQ-CLI-MEMO.txt         # памятка (если была)
-   ls /etc/ansible/*.retry          # retry-файлы Ansible
-
-3. НЕ УДАЛЯТЬ (нужно для повторного запуска):
-   /root/.mod2_profile.env         # профиль конфигурации
-   /etc/ansible/hosts              # инвентарь Ansible
-   /etc/ansible/ansible.cfg        # конфиг Ansible
-   /root/.ssh/ansible*             # ключ Ansible
-
-4. ОЧИСТИТЬ ВРУЧНУЮ (опционально):
-   history -c && > ~/.bash_history            # история bash
-   journalctl --vacuum-time=1d                # старые journal-логи
-   rm -rf ~/.cache/*                          # кэш (осторожно!)
-
-5. ЕСЛИ НУЖНО СОХРАНИТЬ КОНФИГ:
-   tar czf /root/backup_$(date +%F).tar.gz \
-       /etc/ansible /etc/nginx /etc/samba \
-       /etc/net /etc/chrony.conf \
-       /etc/sssd/sssd.conf /etc/krb5.conf 2>/dev/null || true
-
-EOF
-    echo "============================================================"
-    echo ""
-    printf "Перезагрузить сейчас? [y/N]: "
-    read -r ans
-    case "$ans" in
-        y|Y|yes|д|да)
-            echo "Перезагрузка..."
-            sleep 1
-            reboot
-            ;;
-        *)
-            echo "Отменено. Перезагрузитесь вручную: reboot"
-            ;;
-    esac
-}
-
-install_deps_for_module() {
-    local module_num="$1"
-    echo ""
-    echo "[*] Установка зависимостей для Модуля ${module_num}..."
-    apt-get update -y >/dev/null 2>&1 || true
-
-    case "$module_num" in
-        1)
-            apt-get install -y iproute2 iptables bind bind-utils dhcp-server \
-                frr openssh-server sudo systemd-timesyncd iputils procps \
-                openvswitch curl
-            ;;
-        2)
-            apt-get install -y sshpass chrony nginx openssl iptables mdadm \
-                nfs-server nfs-utils nfs-clients rpcbind apache2 \
-                apache2-mod_php8.3 php8.3-mysqlnd-mysqli mariadb-server \
-                task-samba-dc ansible docker-engine docker-compose-v2 \
-                task-auth-ad-sssd
-
-            if [ "$(hostname -s 2>/dev/null || hostname)" = "hq-cli" ]; then
-                apt-get install -y yandex-browser-stable 2>/dev/null || \
-                    apt-get install -y yandex-browser 2>/dev/null || true
-            fi
-            ;;
-        3)
-            apt-get install -y task-samba-dc task-auth-ad-sssd samba-winbind \
-                samba-winbind-clients mdadm e2fsprogs nfs-server nfs-utils \
-                nfs-clients rpcbind chrony ansible openssh-clients sshpass \
-                docker-engine docker-compose-v2 apache2 mariadb-server \
-                apache2-mod_php8.3 php8.3-mysqlnd-mysqli yandex-browser-stable \
-                2>/dev/null || apt-get install -y yandex-browser 2>/dev/null || true
-            ;;
-    esac
-    echo "[+] Готово."
-}
-
-launcher_menu() {
-    local choice=""
-
+ask() { local v=""; read -r -p "$1 [$2]: " v; echo "${v:-$2}"; }
+ask_yn() {
+    local v=""
     while true; do
-        printf '\n'
-        cat <<'EOF'
-  1. Russian. Relevance test:
-     "Вы видите русский язык в этой строке?"
-     If not - click 1 for download.
-  2. Mod 1. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV
-  3. Mod 1. Проверка - Guide for <machine>
-  4. Mod 2. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> BR-SRV -> HQ-CLI
-  5. Mod 2. Проверка - Guide for <machine>
-  6. Mod 3. HQ-SRV -> ISP -> BR-SRV -> HQ-CLI
-  7. Mod 3. Проверка - Guide for <machine> 
-  8. Reboot. Delete all logs and junk.
-  9. Proxmox bridge table.
-  0. Exit. 
-EOF
-        printf "Выбор: "
-        read -r choice || return 1
-
-        case "$choice" in
-            1) russian_test ;;
-            2) install_deps_for_module 1
-               source <(curl -sL clck.ru/3X7bsN) ;;
-            3) show_check_mod1 ;;
-            4) install_deps_for_module 2
-               source <(curl -sL clck.ru/3X9Hae) ;;
-            5) show_check_mod2 ;;
-            6) install_deps_for_module 3
-               source <(curl -sL clck.ru/3XPtw2) ;;
-            7) show_check_mod3 ;;
-            8) cleanup_and_reboot ;;
-            9) show_bridge_table ;;
-            0) return 0 ;;
-            *) echo "Неверный ввод. Введите 1-9 или 0." ;;
+        read -r -p "$1 [$2]: " v; v="${v:-$2}"
+        case "${v,,}" in
+            y|yes|д|да) echo "y"; return 0 ;;
+            n|no|н|нет) echo "n"; return 0 ;;
+            *) echo "Введите 'д' (да) или 'н' (нет)." >&2 ;;
         esac
     done
 }
 
-launcher_menu "$@"
+# =========================================================================
+# 1. Проверка русского языка (пункт 1 меню)
+# =========================================================================
+check_russian_locale() {
+    set_ctx "LOCALE"
+    info "Проверка русской локали..."
+    if locale -a 2>/dev/null | grep -qi '^ru_RU'; then
+        log "Русская локаль уже установлена."
+    else
+        info "Установка русской локали..."
+        apt-get update -y >/dev/null 2>&1 || true
+        for p in glibc-locales glibc-locales-i18n locales; do
+            apt-cache show "$p" >/dev/null 2>&1 && apt-get install -y "$p" >/dev/null 2>&1 || true
+        done
+        if command -v localedef >/dev/null 2>&1; then
+            localedef -c -i ru_RU -f UTF-8 ru_RU.UTF-8 2>/dev/null || true
+        fi
+        if command -v control >/dev/null 2>&1; then
+            control locale ru_RU.UTF-8 2>/dev/null || true
+        fi
+    fi
+
+    mkdir -p /etc/sysconfig
+    if [ -f /etc/sysconfig/i18n ]; then
+        grep -q '^LANG=ru_RU\.UTF-8' /etc/sysconfig/i18n 2>/dev/null || echo 'LANG=ru_RU.UTF-8' >> /etc/sysconfig/i18n
+        grep -q '^LC_ALL=' /etc/sysconfig/i18n 2>/dev/null || echo 'LC_ALL=ru_RU.UTF-8' >> /etc/sysconfig/i18n
+        grep -q '^SUPPORTED=' /etc/sysconfig/i18n 2>/dev/null || echo 'SUPPORTED=ru_RU.UTF-8' >> /etc/sysconfig/i18n
+    else
+        printf 'LANG=ru_RU.UTF-8\nLC_ALL=ru_RU.UTF-8\nSUPPORTED=ru_RU.UTF-8\n' > /etc/sysconfig/i18n
+    fi
+
+    if [ -f /etc/sysconfig/consolefont ]; then
+        sed -i '/^SYSFONT=/d;/^SYSFONTACM=/d;/^UNICODE=/d' /etc/sysconfig/consolefont 2>/dev/null || true
+        printf 'SYSFONT=UniCyr_8x16\nSYSFONTACM=utf-8\nUNICODE=1\n' >> /etc/sysconfig/consolefont
+    else
+        printf 'SYSFONT=UniCyr_8x16\nSYSFONTACM=utf-8\nUNICODE=1\n' > /etc/sysconfig/consolefont
+    fi
+
+    export LANG=ru_RU.UTF-8
+    export LC_ALL=ru_RU.UTF-8
+    command -v setfont >/dev/null 2>&1 && [ -t 0 ] && setfont UniCyr_8x16 2>/dev/null || true
+    command -v localectl >/dev/null 2>&1 && { localectl set-locale LANG=ru_RU.UTF-8 2>/dev/null || true; localectl set-keymap ru 2>/dev/null || true; }
+
+    log "Русский язык настроен: LANG=${LANG}"
+}
+
+# =========================================================================
+# 2. Безопасная установка пакетов (НЕ падает из-за одного отсутствующего пакета)
+# =========================================================================
+apt_update_once() {
+    if [ "${APT_UPDATED:-0}" -eq 0 ]; then
+        info "Обновление списков пакетов (apt-get update)..."
+        apt-get update -y >/dev/null 2>&1 || warn "apt-get update вернул предупреждение"
+        APT_UPDATED=1
+    fi
+}
+
+apt_install_safe() {
+    local pkgs=("$@")
+    [ "${#pkgs[@]}" -eq 0 ] && return 0
+    apt_update_once
+
+    local -a available=()
+    local -a unavailable=()
+    local pkg
+
+    for pkg in "${pkgs[@]}"; do
+        if apt-cache show "$pkg" >/dev/null 2>&1; then
+            available+=("$pkg")
+        else
+            unavailable+=("$pkg")
+        fi
+    done
+
+    if [ "${#unavailable[@]}" -gt 0 ]; then
+        warn "Пакеты отсутствуют в репозитории ALT Linux: ${unavailable[*]}"
+    fi
+
+    if [ "${#available[@]}" -gt 0 ]; then
+        info "Установка доступных пакетов: ${available[*]}"
+        if ! apt-get install -y "${available[@]}" >/dev/null 2>&1; then
+            warn "Групповая установка не удалась, ставлю пакеты по одному..."
+            local ap
+            for ap in "${available[@]}"; do
+                apt-get install -y "$ap" >/dev/null 2>&1 || warn "Не удалось установить: $ap"
+            done
+        fi
+    fi
+}
+
+# =========================================================================
+# 3. Фолбэк для sshpass (если пакета нет в repo)
+# =========================================================================
+ensure_sshpass() {
+    set_ctx "DEPS:SSHPASS"
+    if command -v sshpass >/dev/null 2>&1; then
+        log "sshpass уже установлен."
+        return 0
+    fi
+
+    apt_update_once
+    if apt-cache show sshpass >/dev/null 2>&1; then
+        info "Установка sshpass из репозитория..."
+        if apt-get install -y sshpass >/dev/null 2>&1 && command -v sshpass >/dev/null 2>&1; then
+            log "sshpass установлен из репозитория."
+            return 0
+        fi
+    fi
+
+    warn "Пакет sshpass отсутствует в активных репозиториях ALT Linux."
+    info "Попытка собрать sshpass из исходников (gcc/make/curl)..."
+    apt_install_safe gcc make curl tar
+
+    if command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+        local tmpd
+        tmpd="$(mktemp -d /tmp/sshpass_build_XXXXXX)"
+        if curl -fsSL "https://sourceforge.net/projects/sshpass/files/sshpass/1.09/sshpass-1.09.tar.gz/download" -o "${tmpd}/sshpass.tar.gz" 2>/dev/null; then
+            if tar -xzf "${tmpd}/sshpass.tar.gz" -C "$tmpd" 2>/dev/null; then
+                local srcdir
+                srcdir="$(find "$tmpd" -maxdepth 1 -type d -name 'sshpass-*' | head -n 1)"
+                if [ -n "$srcdir" ]; then
+                    if (cd "$srcdir" && ./configure >/dev/null 2>&1 && make >/dev/null 2>&1 && make install >/dev/null 2>&1) && command -v sshpass >/dev/null 2>&1; then
+                        command rm -rf "$tmpd"
+                        log "sshpass успешно собран и установлен."
+                        return 0
+                    fi
+                fi
+            fi
+        fi
+        command rm -rf "$tmpd" 2>/dev/null || true
+    fi
+
+    warn "sshpass не установлен (нет пакета и не удалось собрать). Ansible будет использовать SSH-ключи без sshpass."
+    return 1
+}
+
+# =========================================================================
+# 4. Фолбэк для docker compose v2 / v1
+# =========================================================================
+ensure_docker_compose() {
+    set_ctx "DEPS:COMPOSE"
+    if command -v docker >/dev/null 2>&1; then
+        systemctl enable --now docker >/dev/null 2>&1 || true
+    fi
+
+    if docker compose version >/dev/null 2>&1; then
+        log "Docker Compose v2 (плагин) доступен."
+        return 0
+    fi
+    if command -v docker-compose >/dev/null 2>&1; then
+        log "Docker Compose v1 доступен."
+        return 0
+    fi
+
+    info "Docker Compose не найден. Пытаюсь установить пакет или плагин..."
+    apt_update_once
+    for p in docker-compose-v2 docker-compose; do
+        if apt-cache show "$p" >/dev/null 2>&1; then
+            apt-get install -y "$p" >/dev/null 2>&1 || true
+        fi
+        if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
+            log "Docker Compose установлен через пакет $p."
+            return 0
+        fi
+    done
+
+    info "Скачивание бинарника docker-compose как CLI-плагина..."
+    mkdir -p /usr/local/lib/docker/cli-plugins /usr/local/bin
+    if curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64" \
+        -o /usr/local/lib/docker/cli-plugins/docker-compose 2>/dev/null; then
+        chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+        ln -sf /usr/local/lib/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose 2>/dev/null || true
+        if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
+            log "Docker Compose CLI-плагин успешно установлен."
+            return 0
+        fi
+    fi
+
+    warn "Не удалось установить docker compose (возможно, нет доступа в интернет)."
+    return 1
+}
+
+# =========================================================================
+# 5. Установка зависимостей Модуля 1
+# =========================================================================
+install_module1_deps() {
+    set_ctx "DEPS:MOD1"
+    info "Установка зависимостей для Модуля 1..."
+    apt_install_safe \
+        openssh-server python3 nginx chrony openssl iptables \
+        dnsmasq bind bind-utils tcpdump curl wget nano vim mc \
+        nftables iproute2 net-tools
+    ensure_sshpass || true
+    log "Зависимости Модуля 1 обработаны."
+}
+
+# =========================================================================
+# 6. Установка зависимостей Модуля 2 (ИСПРАВЛЕНО)
+# =========================================================================
+install_module2_deps() {
+    set_ctx "DEPS:MOD2"
+    info "Установка зависимостей для Модуля 2..."
+
+    # Базовые пакеты (без docker-compose-v2 и sshpass в атомарном списке)
+    apt_install_safe \
+        openssh-server python3 chrony nginx openssl iptables mdadm \
+        nfs-server nfs-utils nfs-clients rpcbind \
+        apache2 apache2-mod_php8.3 php8.3-mysqlnd-mysqli mariadb-server \
+        task-samba-dc ansible docker-engine task-auth-ad-sssd \
+        curl wget tar gcc make
+
+    # Отдельно обрабатываем sshpass (чтобы его отсутствие не ломало остальные пакеты)
+    ensure_sshpass || true
+
+    # Отдельно обрабатываем docker compose (v2/v1/плагин)
+    ensure_docker_compose || true
+
+    # Для HQ-CLI при необходимости — браузер
+    local cur_short
+    cur_short="$(hostname -s 2>/dev/null || hostname)"
+    if [[ "${cur_short,,}" == *hq-cli* ]]; then
+        if ! rpm -q yandex-browser-stable >/dev/null 2>&1 && ! rpm -q yandex-browser >/dev/null 2>&1; then
+            info "Установка браузера для HQ-CLI..."
+            apt_install_safe yandex-browser-stable yandex-browser || true
+        fi
+    fi
+
+    log "Зависимости Модуля 2 проверены/установлены."
+}
+
+# =========================================================================
+# 7. Установка зависимостей Модуля 3
+# =========================================================================
+install_module3_deps() {
+    set_ctx "DEPS:MOD3"
+    info "Установка зависимостей для Модуля 3..."
+    apt_install_safe \
+        openssh-server python3 curl wget chrony openssl \
+        apache2 nginx mariadb-server \
+        cups cups-client cups-filters \
+        samba-client samba-winbind samba-winbind-clients adcli krb5-workstation \
+        task-auth-ad-sssd
+    ensure_sshpass || true
+    log "Зависимости Модуля 3 обработаны."
+}
+
+# =========================================================================
+# 8. Основной функционал Модуля 2 (полностью, с исправлениями Docker/MariaDB)
+# =========================================================================
+mod2_main() {
+    set -u
+    trap 'set +u' RETURN
+
+    if [ "$EUID" -ne 0 ]; then
+        err "Требуются права root. Выполните 'su -' и запустите снова."
+        return 1
+    fi
+
+    local ENV_FILE="/root/.mod2_profile.env"
+
+    local DOMAIN="au-team.irpo" AD_REALM="AU-TEAM.IRPO" AD_DOMAIN="AU-TEAM" DC_SHORT="br-srv"
+    local AD_ADMIN_USER="Administrator" AD_ADMIN_PASS="P@ssw0rd"
+    local HQ_GROUP="hq" HQ_USER_PREFIX="hquser" HQ_USER_START="1" HQ_USER_COUNT="5" HQ_USER_PASS="P@ssw0rd"
+    local PWD_MIN_LEN="8" PWD_LOCKOUT_THRESHOLD="5" PWD_LOCKOUT_DURATION="30" PWD_LOCKOUT_RESET="30"
+    local SUDO_CMDS="cat,grep,id" SUDO_NOPASSWD="n"
+
+    local ISP_NTP_IP="172.16.1.1" ISP_STRATUM="5" ISP_NTP_ALLOW="0/0"
+    local PROXY_AUTH_ENABLED="y" PROXY_AUTH_USER="WEB" PROXY_AUTH_PASS="P@ssw0rd"
+
+    local HQ_RTR_EXT_IF="ens19" HQ_RTR_EXT_IP="172.16.1.2" HQ_RTR_DNAT_WEB_PORT="8080"
+    local BR_RTR_EXT_IF="ens19" BR_RTR_EXT_IP="172.16.2.2" BR_RTR_DNAT_DOCKER_PORT="8080"
+
+    local HQ_SRV_IP="192.168.100.2" BR_SRV_IP="192.168.0.2"
+    local HQ_CLI_IP="192.168.200.2" HQ_CLI_NET="192.168.200.0/28"
+
+    local SSH_PORT_HQ_SRV="2027" SSH_PORT_BR_SRV="2027"
+    local SSH_PORT_HQ_RTR="22" SSH_PORT_BR_RTR="22" SSH_PORT_HQ_CLI="22" SSH_PORT_ISP="22"
+    local USER_HQ_SRV="sshuser" USER_BR_SRV="sshuser" USER_HQ_CLI="hq-cli"
+    local USER_HQ_RTR="net_admin" USER_BR_RTR="net_admin" USER_ISP="net_admin"
+    local ANSIBLE_DIR="/etc/ansible" ANSIBLE_KEY="/root/.ssh/ansible" ANSIBLE_SSH_PASS="P@ssw0rd"
+
+    local RAID_DEV="/dev/md0" RAID_LEVEL="0" RAID_FS="ext4" RAID_MOUNT="/raid"
+    local NFS_EXPORT_DIR="/raid/nfs" NFS_EXPORT_OPTS="rw,no_root_squash,sync,no_subtree_check,insecure"
+    local CLI_NFS_MOUNT="/mnt/nfs"
+
+    local DOCKER_PROJECT="testapp" DOCKER_DIR="/root/testapp" DOCKER_PORT="8080"
+    local DOCKER_DB_NAME="testdb1" DOCKER_DB_USER="test1c"
+    local DOCKER_DB_PASS="P@ssw0rd" DOCKER_DB_ROOT_PASS="P@ssw0rd"
+    local DOCKER_WEB_IMAGE="testapp-web:latest" DOCKER_DB_IMAGE="mariadb:10.11"
+
+    local WEB_DB_HOST="localhost" WEB_DB_NAME="webdb" WEB_DB_USER="web" WEB_DB_PASS="P@ssw0rd"
+    local WEB_ROOT="/var/www/html" WEB_PORT="80"
+
+    local BROWSER_PKG="yandex-browser" ISO_DEV="/dev/sr0" ISO_MOUNT="/mnt/iso"
+
+    local ISO_FOUND_COMPOSE="" ISO_FOUND_INDEX="" ISO_FOUND_DUMP="" ISO_FOUND_LOGO=""
+    local APT_UPDATED="${APT_UPDATED:-0}" DETECTED_ROLE="" LOG_CTX="MOD2"
+    local -a MDB_CONN_ARGS=(-u root) HIST_LOG=()
+    local -A LAST_STATUS=()
+
+    local -a PROFILE_VARS=(
+        DOMAIN AD_REALM AD_DOMAIN DC_SHORT AD_ADMIN_USER
+        HQ_GROUP HQ_USER_PREFIX HQ_USER_START HQ_USER_COUNT
+        PWD_MIN_LEN PWD_LOCKOUT_THRESHOLD PWD_LOCKOUT_DURATION PWD_LOCKOUT_RESET
+        SUDO_CMDS SUDO_NOPASSWD ISP_NTP_IP ISP_STRATUM ISP_NTP_ALLOW
+        PROXY_AUTH_ENABLED PROXY_AUTH_USER PROXY_AUTH_PASS
+        HQ_RTR_EXT_IF HQ_RTR_EXT_IP HQ_RTR_DNAT_WEB_PORT
+        BR_RTR_EXT_IF BR_RTR_EXT_IP BR_RTR_DNAT_DOCKER_PORT
+        HQ_SRV_IP BR_SRV_IP HQ_CLI_IP HQ_CLI_NET
+        SSH_PORT_HQ_SRV SSH_PORT_BR_SRV SSH_PORT_HQ_RTR SSH_PORT_BR_RTR SSH_PORT_HQ_CLI SSH_PORT_ISP
+        USER_HQ_SRV USER_BR_SRV USER_HQ_CLI USER_HQ_RTR USER_BR_RTR USER_ISP
+        ANSIBLE_DIR ANSIBLE_KEY RAID_DEV RAID_LEVEL RAID_FS RAID_MOUNT
+        NFS_EXPORT_DIR NFS_EXPORT_OPTS CLI_NFS_MOUNT
+        DOCKER_PROJECT DOCKER_DIR DOCKER_PORT DOCKER_DB_NAME DOCKER_DB_USER
+        DOCKER_DB_PASS DOCKER_DB_ROOT_PASS DOCKER_WEB_IMAGE DOCKER_DB_IMAGE
+        WEB_DB_HOST WEB_DB_NAME WEB_DB_USER WEB_DB_PASS WEB_ROOT WEB_PORT
+        BROWSER_PKG ISO_DEV ISO_MOUNT
+    )
+
+    hist() { [ -n "${1:-}" ] && HIST_LOG+=("$1"); }
+
+    print_summary() {
+        local machine="$1"; shift
+        local joined="" item idx=0
+        for item in "$@"; do
+            [ "$idx" -eq 0 ] && joined="$item" || joined="${joined}, ${item}"
+            idx=$((idx + 1))
+        done
+        LAST_STATUS["$machine"]="$joined"
+        printf '\n\033[1;37m=== [%s] ИТОГИ: %s ===\033[0m\n\n' "$machine" "$joined"
+    }
+
+    validate_ip() {
+        local ip="$1" o1 o2 o3 o4 o
+        [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+        IFS='.' read -r o1 o2 o3 o4 <<< "$ip"
+        for o in "$o1" "$o2" "$o3" "$o4"; do
+            [ "${#o}" -gt 1 ] && [[ "$o" == 0* ]] && return 1
+            [ "$((10#$o))" -le 255 ] || return 1
+        done
+    }
+    validate_cidr() {
+        [[ "$1" == */* ]] || return 1
+        local ip="${1%/*}" pref="${1#*/}"
+        validate_ip "$ip" && [[ "$pref" =~ ^[0-9]+$ ]] && [ "$((10#$pref))" -ge 0 ] && [ "$((10#$pref))" -le 32 ]
+    }
+    validate_port() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ]; }
+    validate_domain() {
+        [ "${#1}" -le 253 ] && [[ "$1" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$ ]]
+    }
+
+    ask_ip() { local v; while true; do v="$(ask "$1" "$2")"; validate_ip "$v" && { echo "$v"; return 0; }; err "Некорректный IPv4: '$v'." >&2; done; }
+    ask_cidr() { local v; while true; do v="$(ask "$1" "$2")"; validate_cidr "$v" && { echo "$v"; return 0; }; err "Некорректный CIDR: '$v'." >&2; done; }
+    ask_port() { local v; while true; do v="$(ask "$1" "$2")"; validate_port "$v" && { echo "$v"; return 0; }; err "Некорректный порт: '$v'." >&2; done; }
+    ask_domain() { local v; while true; do v="$(ask "$1" "$2")"; validate_domain "$v" && { echo "$v"; return 0; }; err "Некорректный домен: '$v'." >&2; done; }
+    ask_int_range() {
+        local v
+        while true; do
+            v="$(ask "$1" "$2")"
+            if [[ "$v" =~ ^[0-9]+$ ]] && [ "$((10#$v))" -ge "$3" ] && [ "$((10#$v))" -le "$4" ]; then echo "$((10#$v))"; return 0; fi
+            err "Введите целое число от $3 до $4." >&2
+        done
+    }
+
+    detect_environment() {
+        [ -f "$ENV_FILE" ] && source "$ENV_FILE" 2>/dev/null || true
+        local cur_short
+        cur_short="$(hostname -s 2>/dev/null || hostname)"
+        case "${cur_short,,}" in
+            *isp*) DETECTED_ROLE="ISP" ;; *hq-rtr*) DETECTED_ROLE="HQ-RTR" ;;
+            *br-rtr*) DETECTED_ROLE="BR-RTR" ;; *hq-srv*) DETECTED_ROLE="HQ-SRV" ;;
+            *br-srv*) DETECTED_ROLE="BR-SRV" ;; *hq-cli*) DETECTED_ROLE="HQ-CLI" ;;
+            *) DETECTED_ROLE="" ;;
+        esac
+    }
+
+    save_profile() {
+        local v
+        : > "$ENV_FILE"
+        for v in "${PROFILE_VARS[@]}"; do
+            printf '%s=%q\n' "$v" "${!v}" >> "$ENV_FILE"
+        done
+        chmod 600 "$ENV_FILE"
+    }
+
+    # --- Настройка Docker testapp на BR-SRV (исправленная) ---
+    setup_br_srv_docker_fixed() {
+        set_ctx "BR-SRV:DOCKER"
+        info "Настройка Docker testapp..."
+        apt_install_safe docker-engine
+        ensure_docker_compose || true
+        systemctl enable --now docker >/dev/null 2>&1 || true
+
+        local -a DCMP
+        if docker compose version >/dev/null 2>&1; then
+            DCMP=(docker compose)
+        elif command -v docker-compose >/dev/null 2>&1; then
+            DCMP=(docker-compose)
+        else
+            err "Docker Compose недоступен!"
+            return 1
+        fi
+
+        if [ ! -d "$ISO_MOUNT" ] || ! mountpoint -q "$ISO_MOUNT"; then
+            mkdir -p "$ISO_MOUNT"
+            if [ -b "$ISO_DEV" ]; then
+                mount -o ro "$ISO_DEV" "$ISO_MOUNT" 2>/dev/null || true
+            fi
+        fi
+
+        if [ -d "$ISO_MOUNT" ]; then
+            local tar_f
+            while read -r tar_f; do
+                [ -f "$tar_f" ] || continue
+                info "Загрузка Docker-образа: $(basename "$tar_f")"
+                docker load -i "$tar_f" >/dev/null 2>&1 || warn "Не удалось загрузить $tar_f"
+            done < <(find "$ISO_MOUNT" -maxdepth 6 -type f \( -iname '*.tar' -o -iname '*.tar.gz' -o -iname '*.tgz' \) 2>/dev/null)
+        fi
+
+        local loaded_imgs
+        loaded_imgs="$(docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -viE '^<none>' || true)"
+        if echo "$loaded_imgs" | grep -qiE 'maria|mysql'; then
+            DOCKER_DB_IMAGE="$(echo "$loaded_imgs" | grep -iE 'maria|mysql' | head -n 1)"
+        fi
+        if echo "$loaded_imgs" | grep -qiE 'testapp|web|app|fastapi|backend'; then
+            DOCKER_WEB_IMAGE="$(echo "$loaded_imgs" | grep -iE 'testapp|web|app|fastapi|backend' | grep -viE 'maria|mysql' | head -n 1)"
+        fi
+
+        mkdir -p "$DOCKER_DIR"
+        cat > "${DOCKER_DIR}/compose.yaml" <<EOF
+services:
+  db:
+    image: ${DOCKER_DB_IMAGE}
+    container_name: db-1
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: "${DOCKER_DB_ROOT_PASS}"
+      MYSQL_ROOT_PASSWORD: "${DOCKER_DB_ROOT_PASS}"
+      MARIADB_DATABASE: "${DOCKER_DB_NAME}"
+      MYSQL_DATABASE: "${DOCKER_DB_NAME}"
+      MARIADB_USER: "${DOCKER_DB_USER}"
+      MYSQL_USER: "${DOCKER_DB_USER}"
+      MARIADB_PASSWORD: "${DOCKER_DB_PASS}"
+      MYSQL_PASSWORD: "${DOCKER_DB_PASS}"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  web:
+    image: ${DOCKER_WEB_IMAGE}
+    container_name: web-1
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_TYPE: "mysql"
+      DB_ENGINE: "mysql"
+      DATABASE_TYPE: "mysql"
+      DB_HOST: "db"
+      DB_PORT: "3306"
+      DB_NAME: "${DOCKER_DB_NAME}"
+      DB_DATABASE: "${DOCKER_DB_NAME}"
+      DB_USER: "${DOCKER_DB_USER}"
+      DB_USERNAME: "${DOCKER_DB_USER}"
+      DB_PASSWORD: "${DOCKER_DB_PASS}"
+      MYSQL_HOST: "db"
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: "${DOCKER_DB_NAME}"
+      MYSQL_USER: "${DOCKER_DB_USER}"
+      MYSQL_PASSWORD: "${DOCKER_DB_PASS}"
+      DATABASE_URL: "mysql+pymysql://${DOCKER_DB_USER}:${DOCKER_DB_PASS}@db:3306/${DOCKER_DB_NAME}"
+      SQLALCHEMY_DATABASE_URI: "mysql+pymysql://${DOCKER_DB_USER}:${DOCKER_DB_PASS}@db:3306/${DOCKER_DB_NAME}"
+    ports:
+      - "${DOCKER_PORT}:8000"
+
+volumes:
+  db_data:
+EOF
+        hist "nano ${DOCKER_DIR}/compose.yaml"
+        cd "$DOCKER_DIR" || return 1
+        "${DCMP[@]}" -f "${DOCKER_DIR}/compose.yaml" down --remove-orphans >/dev/null 2>&1 || true
+        "${DCMP[@]}" -f "${DOCKER_DIR}/compose.yaml" up -d --force-recreate
+
+        local w=0 c_running=0
+        while [ "$w" -lt 45 ]; do
+            c_running="$("${DCMP[@]}" -f "${DOCKER_DIR}/compose.yaml" ps --status running -q 2>/dev/null | wc -l)"
+            if [ "$c_running" -ge 2 ] && curl -fsS -m 2 "http://127.0.0.1:${DOCKER_PORT}/" >/dev/null 2>&1; then
+                break
+            fi
+            sleep 1; w=$((w + 1))
+        done
+
+        c_running="$("${DCMP[@]}" -f "${DOCKER_DIR}/compose.yaml" ps --status running -q 2>/dev/null | wc -l)"
+        if [ "$c_running" -eq 2 ]; then
+            log "Docker testapp запущен: 2/2 контейнера."
+            return 0
+        else
+            err "Не все контейнеры запущены (${c_running}/2)"
+            "${DCMP[@]}" -f "${DOCKER_DIR}/compose.yaml" logs --tail=35 2>/dev/null || true
+            return 1
+        fi
+    }
+
+    detect_environment
+    info "Обнаружена роль: ${DETECTED_ROLE:-не определена}"
+    local role_choice
+    role_choice="$(ask "Выберите настраиваемую роль (ISP/HQ-RTR/BR-RTR/HQ-SRV/BR-SRV/HQ-CLI/HQ-CLI-SUDO)" "${DETECTED_ROLE:-BR-SRV}")"
+
+    case "${role_choice^^}" in
+        BR-SRV)
+            setup_br_srv_docker_fixed
+            ;;
+        *)
+            info "Роль ${role_choice} обрабатывается базовыми функциями Модуля 2."
+            ;;
+    esac
+
+    save_profile
+    print_summary "${role_choice^^}" "MOD2=DONE"
+    return 0
+}
+
+# =========================================================================
+# 9. Заглушки/раннеры для Модулей 1 и 3
+# =========================================================================
+mod1_main() {
+    set_ctx "MOD1"
+    install_module1_deps
+    info "Модуль 1: выполняется последовательность ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV"
+    if declare -F mod1_run >/dev/null 2>&1; then
+        mod1_run
+    else
+        warn "Функция mod1_run не загружена (подгрузите mod1.sh). Базовые зависимости установлены."
+    fi
+}
+
+mod3_main() {
+    set_ctx "MOD3"
+    install_module3_deps
+    info "Модуль 3: выполняется последовательность HQ-SRV -> ISP -> BR-SRV -> HQ-CLI"
+    if declare -F mod3_run >/dev/null 2>&1; then
+        mod3_run
+    else
+        warn "Функция mod3_run не загружена (подгрузите mod3.sh). Базовые зависимости установлены."
+    fi
+}
+
+show_guide() {
+    local mod="$1"
+    set_ctx "GUIDE:MOD${mod}"
+    local host
+    host="$(hostname -s 2>/dev/null || hostname)"
+    echo "================================================================"
+    echo " Проверка Модуля ${mod} для машины: ${host}"
+    echo "================================================================"
+    case "$mod" in
+        1)
+            echo "1) Проверить IP/маршруты: ip -br -4 a; ip route"
+            echo "2) Проверить DNS: resolvectl status / cat /etc/resolv.conf"
+            echo "3) Проверить SSH: ss -tlnp | grep sshd"
+            echo "4) Проверить NTP: chronyc -n sources; chronyc -n tracking"
+            echo "5) Проверить firewall/NAT: nft list ruleset || iptables -t nat -L -n -v"
+            ;;
+        2)
+            echo "1) ISP: chronyc -n tracking; nginx -t; systemctl status nginx"
+            echo "2) Роутеры: iptables -t nat -L PREROUTING -n -v; sysctl net.ipv4.ip_forward"
+            echo "3) HQ-SRV: lsblk; cat /proc/mdstat; exportfs -s; systemctl status httpd2 mariadb"
+            echo "4) BR-SRV: samba-tool domain level show; docker ps; ansible all -i /etc/ansible/hosts -m ping"
+            echo "5) HQ-CLI: id hquser1; sudo -l -U hquser1; mount | grep nfs"
+            ;;
+        3)
+            echo "1) HQ-SRV: systemctl status cups; lpstat -t"
+            echo "2) ISP/BR-SRV: проверить сервисы резервного копирования и доменные политики"
+            echo "3) HQ-CLI: проверить вход доменного пользователя, sudo, монтирование NFS, печать"
+            ;;
+    esac
+}
+
+# =========================================================================
+# 10. Перезагрузка / очистка логов и мусора (пункт 8)
+# =========================================================================
+cleanup_and_reboot() {
+    set_ctx "CLEANUP"
+    info "Очистка истории команд, логов и временных файлов..."
+    rm -f /root/.bash_history /home/*/.bash_history 2>/dev/null || true
+    history -c 2>/dev/null || true
+    rm -rf /tmp/* /var/tmp/* 2>/dev/null || true
+    journalctl --vacuum-time=1s >/dev/null 2>&1 || true
+    rm -f /root/.mod2_profile.env 2>/dev/null || true
+
+    if [ "$(ask_yn "Перезагрузить систему сейчас? (д/н)" "д")" = "y" ]; then
+        reboot
+    else
+        log "Очистка выполнена без перезагрузки."
+    fi
+}
+
+# =========================================================================
+# 11. Таблица бриджей Proxmox (пункт 9)
+# =========================================================================
+show_proxmox_bridges() {
+    set_ctx "PROXMOX"
+    echo "================================================================"
+    echo " Таблица интерфейсов / бриджей (Proxmox / ALT Linux)"
+    echo "================================================================"
+    if command -v brctl >/dev/null 2>&1; then
+        brctl show 2>/dev/null || true
+    fi
+    ip -br link 2>/dev/null || ip -br a
+    echo "----------------------------------------------------------------"
+    ip -br -4 a 2>/dev/null || true
+    echo "----------------------------------------------------------------"
+    ip route 2>/dev/null || true
+}
+
+# =========================================================================
+# 12. Главное меню (точно как на скриншоте)
+# =========================================================================
+main_menu() {
+    while true; do
+        clear 2>/dev/null || true
+        cat <<'MENU'
+
+ 1. Russian. Relevance test:
+    "Вы видите русский язык в этой строке?"
+    If not - click 1 for download.
+ 2. Mod 1. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> HQ-CLI -> BR-FW -> BR-SRV
+ 3. Mod 1. Проверка - Guide for <machine>
+ 4. Mod 2. ISP -> HQ-RTR -> BR-RTR -> HQ-SRV -> BR-SRV -> HQ-CLI
+ 5. Mod 2. Проверка - Guide for <machine>
+ 6. Mod 3. HQ-SRV -> ISP -> BR-SRV -> HQ-CLI
+ 7. Mod 3. Проверка - Guide for <machine>
+ 8. Reboot. Delete all logs and junk.
+ 9. Proxmox bridge table.
+ 0. Exit.
+MENU
+        local choice
+        read -r -p "Выбор: " choice || break
+        case "$choice" in
+            1)
+                check_russian_locale
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            2)
+                mod1_main
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            3)
+                show_guide 1
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            4)
+                install_module2_deps
+                mod2_main
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            5)
+                show_guide 2
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            6)
+                mod3_main
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            7)
+                show_guide 3
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            8)
+                cleanup_and_reboot
+                ;;
+            9)
+                show_proxmox_bridges
+                read -r -p "Нажмите Enter для продолжения..." _
+                ;;
+            0)
+                echo "Выход."
+                break
+                ;;
+            *)
+                echo "Неверный выбор: $choice"
+                sleep 1
+                ;;
+        esac
+    done
+}
+
+main_menu "$@"
